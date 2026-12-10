@@ -1153,7 +1153,7 @@ class MegatronEngine(BaseEngine):
 
         return _gen(), None
 
-    def _hf_delta_entry(self, name, spec, place, lidx, lval):
+    def _hf_delta_entry(self, name, spec, place, lidx, lval, *, fast_experts=False):
         """mcore's per-param entry builder: probe the bridge's own converter
         (comm-stubbed copy -- real group sizes, gathers synthesized locally)
         with NaN sentinels -- see
@@ -1161,7 +1161,7 @@ class MegatronEngine(BaseEngine):
         from .utils.delta_export import mcore_hf_delta_entry
 
         rec = self._delta_export_by_name[name]
-        return mcore_hf_delta_entry(rec, place, lidx, lval, self._delta_slot_cache)
+        return mcore_hf_delta_entry(rec, place, lidx, lval, self._delta_slot_cache, fast_experts=fast_experts)
 
     def get_per_tensor_param_hf_shard(self, with_indices: bool = True):
         """Yield complete local shards converted into final HF coordinates.
@@ -1172,15 +1172,46 @@ class MegatronEngine(BaseEngine):
         gen, _ = self.get_per_tensor_param_shard()
         return hf_shard_export(gen, self._hf_delta_entry, with_indices), None
 
+    def prime_resident_delta_snapshots(self):
+        if self.model_config.hf_config.model_type != "qwen3_moe":
+            return self.prime_delta_snapshots()
+        gen, _ = self.get_per_tensor_param_shard()
+        from .utils.grouped_expert_delta import ExpertBatch, build_plan
+        device = next(iter(gen))[1].device
+        self._expert_plan = build_plan(self._mcore_export_index(), device)
+        self._delta_shard_snap = {}
+        for rec in self._expert_plan:
+            if not isinstance(rec, ExpertBatch):
+                local = rec.param.detach().flatten().to(torch.bfloat16) if rec.param is not None else torch.empty(0, device=device, dtype=torch.bfloat16)
+                self._delta_shard_snap[rec.megatron_name] = local.clone()
+
+    def _export_expert_plan(self):
+        from ..utils import hf_delta_export
+        from .utils.grouped_expert_delta import ExpertBatch
+        for rec in self._expert_plan:
+            if isinstance(rec, ExpertBatch):
+                yield rec.export()
+            else:
+                snap = self._delta_shard_snap[rec.megatron_name]
+                local = rec.param.detach().flatten().to(torch.bfloat16) if rec.param is not None else snap
+                yield from hf_delta_export([(rec.megatron_name, local, rec.spec)], self._delta_shard_snap, self._hf_delta_entry)
+
     def get_per_tensor_param_delta_shard(self, **kwargs):
         """Yield the delta engine's steady payloads -- FINAL HF-coordinate entries
         per mcore parameter (see the FSDP engine's method of the same name for the
         contract; MegatronEngine extends BaseEngine directly, so the thin wrapper
         is repeated here). Requires a prior :meth:`prime_delta_snapshots` call."""
-        from ..utils import hf_delta_export
+        from ..utils import hf_delta_export, hf_delta_export_batched
 
         self._delta_shard_snap = getattr(self, "_delta_shard_snap", {})
         gen, _ = self.get_per_tensor_param_shard()
+        if kwargs.get("fast_qwen3_experts") and self.model_config.hf_config.model_type == "qwen3_moe":
+            if hasattr(self, "_expert_plan"):
+                return self._export_expert_plan(), None
+            from functools import partial
+
+            build_entry = partial(self._hf_delta_entry, fast_experts=True)
+            return hf_delta_export_batched(gen, self._delta_shard_snap, build_entry), None
         return hf_delta_export(gen, self._delta_shard_snap, self._hf_delta_entry), None
 
     def disable_adapter(self) -> ContextManager:

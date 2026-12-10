@@ -422,7 +422,63 @@ def _shard_runs(rec: McoreParamExport, lval: torch.Tensor, slot_cache: dict) -> 
     return counts, runs
 
 
-def mcore_hf_delta_entry(rec: McoreParamExport, _place, lidx: torch.Tensor, lval: torch.Tensor, slot_cache: dict):
+def _qwen3_expert_delta(rec, slots, dtype, idx, values):
+    """Translate shard indices without expanding a checkpoint expert tensor."""
+    from megatron.bridge.models.conversion.param_mapping import AutoMapping, GatedMLPMapping, RowParallelMapping
+
+    if rec.param is None or rec.param.ndim != 2 or not slots:
+        return None
+    if ".mlp.experts." not in rec.megatron_name:
+        return None
+    mapping = rec.probe
+    rows, cols = rec.param.shape
+    slot_shapes = dict(slots)
+    if type(mapping) is GatedMLPMapping and mapping.is_expert:
+        gate, up = (str(mapping.hf_param[k]) for k in ("gate", "up"))
+        if not (gate.endswith(".gate_proj.weight") and up.endswith(".up_proj.weight")):
+            return None
+        half = rows // 2
+        full_shape = (half * mapping.tp_size, cols)
+        if rows % 2 or slot_shapes.get(gate) != full_shape or slot_shapes.get(up) != full_shape:
+            return None
+        boundary = half * cols
+        split = int(torch.searchsorted(idx, boundary).item())
+        offset = mapping.tp_rank * boundary
+        pieces = {
+            gate: (idx[:split] + offset, values[:split]),
+            up: (idx[split:] + (offset - boundary), values[split:]),
+        }
+    elif type(mapping) is AutoMapping and type(mapping._mapping) is RowParallelMapping:
+        mapping = mapping._mapping
+        name = str(mapping.hf_param)
+        full_width = cols * mapping.tp_size
+        if not name.endswith(".down_proj.weight") or slot_shapes.get(name) != (rows, full_width):
+            return None
+        row = torch.div(idx, cols, rounding_mode="floor")
+        hf_idx = row * full_width + idx.remainder(cols) + mapping.tp_rank * cols
+        pieces = {name: (hf_idx, values)}
+    else:
+        return None
+    in_order = [pieces.get(name) for name, _ in slots]
+    counts = torch.tensor([pair[0].numel() if pair is not None else 0 for pair in in_order], dtype=torch.int64)
+    nonempty = [pair for pair in in_order if pair is not None and pair[0].numel()]
+    if not nonempty:
+        return slots, dtype, counts, idx[:0].to(torch.int32), values[:0]
+    indices, vals = zip(*nonempty, strict=True)
+    hf_idx = (indices[0] if len(indices) == 1 else torch.cat(indices)).to(torch.int32)
+    hf_val = vals[0] if len(vals) == 1 else torch.cat(vals)
+    return slots, dtype, counts, hf_idx, hf_val
+
+
+def mcore_hf_delta_entry(
+    rec: McoreParamExport,
+    _place,
+    lidx: torch.Tensor,
+    lval: torch.Tensor,
+    slot_cache: dict,
+    *,
+    fast_experts: bool = False,
+):
     """Probe one mcore param's shard-local delta into its final HF-coordinate
     entry ``(slots, dtype_str, counts, hf_idx, hf_val)``.
 
@@ -468,6 +524,10 @@ def mcore_hf_delta_entry(rec: McoreParamExport, _place, lidx: torch.Tensor, lval
             torch.empty(0, dtype=lval.dtype, device=lval.device),
         )
 
+    if fast_experts:
+        result = _qwen3_expert_delta(rec, cached, dtype_str, lidx, lval)
+        if result is not None:
+            return result
     buf = torch.full(tuple(rec.param.shape), float("nan"), dtype=lval.dtype, device=lval.device)
     if lidx.numel():
         buf.view(-1)[lidx] = lval

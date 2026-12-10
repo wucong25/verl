@@ -38,6 +38,19 @@ if TYPE_CHECKING:
 _DTYPE_INT = {1: torch.uint8, 2: torch.int16, 4: torch.int32, 8: torch.int64}
 
 
+def bytewise_changed_indices(local_new: torch.Tensor, local_snap: torch.Tensor) -> torch.Tensor:
+    int_dtype = _DTYPE_INT.get(local_new.element_size())
+    if int_dtype is None:
+        raise ValueError(f"unsupported element size {local_new.element_size()}")
+    new_bits = local_new.view(int_dtype)
+    old_bits = local_snap.view(int_dtype)
+    if local_new.device.type == "npu" and int_dtype == torch.int16:
+        # Sign extension preserves bit equality and avoids the slower int16 compare.
+        new_bits = new_bits.to(torch.int32)
+        old_bits = old_bits.to(torch.int32)
+    return (new_bits != old_bits).nonzero(as_tuple=False).view(-1)
+
+
 def shard_delta_indices(
     local_new: torch.Tensor,
     local_snap: torch.Tensor,
@@ -48,14 +61,9 @@ def shard_delta_indices(
     Positions are int64 indices into the *full flattened parameter* (offset + local index).
     Dtype-agnostic, bytewise (view-as-int), no arithmetic -- matches ``bytewise_diff_mask``.
     """
-    es = local_new.element_size()
-    int_dtype = _DTYPE_INT.get(es)
-    if int_dtype is None:
-        raise ValueError(f"unsupported element size {es}")
-    mask = local_new.view(int_dtype) != local_snap.view(int_dtype)
-    local_idx = mask.nonzero(as_tuple=False).view(-1)
-    values = local_new[local_idx]
-    global_idx = local_idx.to(torch.int64) + offset
+    local_idx = bytewise_changed_indices(local_new, local_snap)
+    values = local_new.index_select(0, local_idx) if local_new.device.type == "npu" else local_new[local_idx]
+    global_idx = local_idx + offset if offset else local_idx
     return global_idx, values
 
 
@@ -79,11 +87,17 @@ def gather_slot_entries_to_rank0(
     world = dist.get_world_size(group)
     dst = dist.get_global_rank(group, 0) if group is not None else 0
     dev = idx_concat.device
+    counts = counts.to(dev).contiguous()
     k = int(counts.numel())
 
-    counts_all = [torch.zeros_like(counts) for _ in range(world)]
-    dist.all_gather(counts_all, counts.to(dev), group=group)
-    counts_cpu = torch.stack(counts_all).cpu().tolist()  # one D2H sync instead of `world`
+    if dev.type == "npu":
+        counts_matrix = torch.empty(world * k, dtype=counts.dtype, device=dev)
+        dist.all_gather_into_tensor(counts_matrix, counts, group=group)
+        counts_cpu = counts_matrix.view(world, k).cpu().tolist()
+    else:
+        counts_all = [torch.zeros_like(counts) for _ in range(world)]
+        dist.all_gather(counts_all, counts, group=group)
+        counts_cpu = torch.stack(counts_all).cpu().tolist()
 
     if max_round_bytes is not None and k > 1:
         # Deterministic sub-rounds: every rank sees the same counts matrix, so all
@@ -131,10 +145,20 @@ def gather_slot_entries_to_rank0(
     idx_pad[:n] = idx_concat
     val_pad[:n] = val_concat
 
-    idx_list = [torch.zeros(max_n, dtype=idx_pad.dtype, device=dev) for _ in range(world)] if rank == 0 else None
-    val_list = [torch.zeros(max_n, dtype=val_concat.dtype, device=dev) for _ in range(world)] if rank == 0 else None
-    dist.gather(idx_pad, idx_list, dst=dst, group=group)
-    dist.gather(val_pad, val_list, dst=dst, group=group)
+    if dev.type == "npu":
+        # torch_npu's gather fallback broadcasts shape objects and then
+        # all-gathers. The padded transfer already has equal-sized inputs.
+        all_idx = torch.empty(world * max_n, dtype=idx_pad.dtype, device=dev)
+        all_val = torch.empty(world * max_n, dtype=val_pad.dtype, device=dev)
+        dist.all_gather_into_tensor(all_idx, idx_pad, group=group)
+        dist.all_gather_into_tensor(all_val, val_pad, group=group)
+        idx_list = all_idx.view(world, max_n).unbind(0)
+        val_list = all_val.view(world, max_n).unbind(0)
+    else:
+        idx_list = [torch.zeros(max_n, dtype=idx_pad.dtype, device=dev) for _ in range(world)] if rank == 0 else None
+        val_list = [torch.zeros(max_n, dtype=val_pad.dtype, device=dev) for _ in range(world)] if rank == 0 else None
+        dist.gather(idx_pad, idx_list, dst=dst, group=group)
+        dist.gather(val_pad, val_list, dst=dst, group=group)
     if rank != 0:
         return None
 
@@ -143,11 +167,25 @@ def gather_slot_entries_to_rank0(
     for r in range(world):
         for i in range(k):
             offs[r][i + 1] = offs[r][i] + counts_cpu[r][i]
+    if dev.type == "npu":
+        indices, values, lengths = [], [], []
+        for i in range(k):
+            lengths.append(sum(counts_cpu[r][i] for r in range(world)))
+            for r in range(world):
+                if counts_cpu[r][i]:
+                    indices.append(idx_list[r][offs[r][i]:offs[r][i + 1]])
+                    values.append(val_list[r][offs[r][i]:offs[r][i + 1]])
+        packed_indices = torch.cat(indices)
+        packed_values = torch.cat(values)
+        return list(zip(packed_indices.split(lengths), packed_values.split(lengths), strict=True))
+
     out = []
     for i in range(k):
         idx_pieces = [idx_list[r][offs[r][i] : offs[r][i + 1]] for r in range(world) if counts_cpu[r][i]]
         val_pieces = [val_list[r][offs[r][i] : offs[r][i + 1]] for r in range(world) if counts_cpu[r][i]]
-        if idx_pieces:
+        if len(idx_pieces) == 1:
+            out.append((idx_pieces[0], val_pieces[0]))
+        elif idx_pieces:
             out.append((torch.cat(idx_pieces), torch.cat(val_pieces)))
         else:
             out.append(

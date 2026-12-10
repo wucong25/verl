@@ -331,7 +331,18 @@ class vLLMHttpServer:
 
     async def shutdown_weight_transfer_engine(self):
         """Release vLLM's native weight transfer engine resources."""
-        return await self.engine.shutdown_weight_transfer_engine()
+        shutdown = getattr(self.engine, "shutdown_weight_transfer_engine", None)
+        if shutdown is not None:
+            return await shutdown()
+
+        # Some vLLM versions expose the worker engine without a dedicated
+        # AsyncLLM RPC, including the Ascend image used for sparse transfers.
+        def shutdown_worker_engine(worker):
+            engine = worker.weight_transfer_engine
+            if engine is not None:
+                engine.shutdown()
+
+        return await self.collective_rpc(shutdown_worker_engine)
 
     async def start_weight_update(self):
         """Begin a native weight update session."""
@@ -1673,8 +1684,8 @@ class vLLMHttpServer:
         ) or {}
         vllm_engine_kwargs = engine_kwargs.get(self._get_engine_kwargs_key(), {}) or {}
         wtc = vllm_engine_kwargs.get("weight_transfer_config")
-        sparse_update = checkpoint_backend == "vllm_sparse_nccl" or (
-            isinstance(wtc, Mapping) and wtc.get("backend") == "sparse_nccl"
+        sparse_update = checkpoint_backend in {"vllm_sparse_nccl", "vllm_sparse_hccl"} or (
+            isinstance(wtc, Mapping) and wtc.get("backend") in {"sparse_nccl", "sparse_hccl"}
         )
         if mtp_rollout_enabled or sparse_update:
             return 1

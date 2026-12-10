@@ -1,0 +1,120 @@
+{
+  "direct": {
+    "exit": 0,
+    "rows": [
+      {
+        "step": 1,
+        "timing_s/gen": 30.37862452957779,
+        "timing_s/old_log_prob": 31.27446864033118,
+        "timing_s/update_actor": 54.17220939975232,
+        "timing_s/update_weights": 8.919292619917542,
+        "timing_s/step": 125.37673716014251,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 338286196.0,
+        "checkpoint_engine/export_s": 0.9807751690968871,
+        "checkpoint_engine/gather_and_queue_s": 1.866643188521266,
+        "checkpoint_engine/send_wait_s": 5.417034339625388
+      },
+      {
+        "step": 2,
+        "timing_s/gen": 0.16039077006280422,
+        "timing_s/old_log_prob": 2.3159724101424217,
+        "timing_s/update_actor": 15.808357789646834,
+        "timing_s/update_weights": 4.260472900234163,
+        "timing_s/step": 23.023988669738173,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 302360623.0,
+        "checkpoint_engine/export_s": 0.872579023707658,
+        "checkpoint_engine/gather_and_queue_s": 2.402091740630567,
+        "checkpoint_engine/send_wait_s": 0.3054167293012142
+      },
+      {
+        "step": 3,
+        "timing_s/gen": 0.17593538016080856,
+        "timing_s/old_log_prob": 2.4685159297659993,
+        "timing_s/update_actor": 15.543564979918301,
+        "timing_s/update_weights": 3.510162710212171,
+        "timing_s/step": 22.112814839929342,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 321322659.0,
+        "checkpoint_engine/export_s": 0.9412285503931344,
+        "checkpoint_engine/gather_and_queue_s": 1.727967196609825,
+        "checkpoint_engine/send_wait_s": 0.27064182003960013
+      },
+      {
+        "step": 4,
+        "timing_s/gen": 0.1412643101066351,
+        "timing_s/old_log_prob": 2.5787892499938607,
+        "timing_s/update_actor": 14.79730105958879,
+        "timing_s/update_weights": 4.028206019662321,
+        "timing_s/step": 21.940524899866432,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 252291459.0,
+        "checkpoint_engine/export_s": 0.8131450917571783,
+        "checkpoint_engine/gather_and_queue_s": 2.370007782243192,
+        "checkpoint_engine/send_wait_s": 0.16948764957487583
+      }
+    ],
+    "steady": {
+      "timing_s/gen": 0.15859984513372183,
+      "timing_s/old_log_prob": 2.52365258987993,
+      "timing_s/update_actor": 15.170433019753546,
+      "timing_s/update_weights": 3.769184364937246,
+      "timing_s/step": 22.026669869897887,
+      "response_length/mean": 256.0,
+      "checkpoint_engine/changed_elems": 286807059.0,
+      "checkpoint_engine/export_s": 0.8771868210751563,
+      "checkpoint_engine/gather_and_queue_s": 2.0489874894265085,
+      "checkpoint_engine/send_wait_s": 0.22006473480723798
+    }
+  },
+  "full": {
+    "exit": 0,
+    "rows": [
+      {
+        "step": 1,
+        "timing_s/gen": 28.398853600025177,
+        "timing_s/old_log_prob": 32.39092454034835,
+        "timing_s/update_actor": 43.5749384900555,
+        "timing_s/update_weights": 12.27115586027503,
+        "timing_s/step": 117.6718069203198,
+        "response_length/mean": 256.0
+      },
+      {
+        "step": 2,
+        "timing_s/gen": 0.21471772994846106,
+        "timing_s/old_log_prob": 2.5189744299277663,
+        "timing_s/update_actor": 16.090508270077407,
+        "timing_s/update_weights": 12.571429970208555,
+        "timing_s/step": 31.853468640241772,
+        "response_length/mean": 256.0
+      },
+      {
+        "step": 3,
+        "timing_s/gen": 0.2328874198719859,
+        "timing_s/old_log_prob": 3.473350950051099,
+        "timing_s/update_actor": 15.807376210112125,
+        "timing_s/update_weights": 12.023553420323879,
+        "timing_s/step": 32.36117216991261,
+        "response_length/mean": 256.0
+      },
+      {
+        "step": 4,
+        "timing_s/gen": 0.1998976399190724,
+        "timing_s/old_log_prob": 3.04186853999272,
+        "timing_s/update_actor": 15.008544540032744,
+        "timing_s/update_weights": 12.254794970154762,
+        "timing_s/step": 31.049891179893166,
+        "response_length/mean": 256.0
+      }
+    ],
+    "steady": {
+      "timing_s/gen": 0.21639252989552915,
+      "timing_s/old_log_prob": 3.2576097450219095,
+      "timing_s/update_actor": 15.407960375072435,
+      "timing_s/update_weights": 12.13917419523932,
+      "timing_s/step": 31.705531674902886,
+      "response_length/mean": 256.0
+    }
+  }
+}

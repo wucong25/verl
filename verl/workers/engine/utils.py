@@ -243,6 +243,62 @@ def hf_delta_export(gen, snaps: dict, entry_fn):
         yield (*entry_fn(name, spec, place, lidx, lval), pg)
 
 
+def hf_delta_export_batched(gen, snaps, entry_fn, max_elems=4 << 20):
+    """Batch bytewise scans of NPU BF16 shards to amortize nonzero synchronization."""
+    from .spec import derive_dtensor_placement
+
+    def flush(batch, total):
+        contributors = [(local, snap) for _, local, _, snap, _, contributes, _ in batch if contributes]
+        if total:
+            current = torch.cat([local for local, _ in contributors])
+            previous = torch.cat([snap.to(local.device, non_blocking=True) for local, snap in contributors])
+            changed = (current.view(torch.int16) != previous.view(torch.int16)).nonzero().flatten()
+            vals = current[changed]
+            ends = []
+            offset = 0
+            for local, _ in contributors:
+                offset += local.numel()
+                ends.append(offset)
+            thresholds = torch.tensor(ends, dtype=changed.dtype, device=changed.device)
+            boundaries = torch.searchsorted(changed, thresholds).cpu().tolist()
+        offset = start = contributor = 0
+        for name, local, spec, snap, place, contributes, pg in batch:
+            if contributes and total:
+                stop = boundaries[contributor]
+                indices = changed[start:stop] - offset
+                values = vals[start:stop]
+                offset += local.numel()
+                start = stop
+                contributor += 1
+            else:
+                indices = torch.empty(0, dtype=torch.int64, device=local.device)
+                values = local[:0]
+            snap.copy_(local, non_blocking=True)
+            yield (*entry_fn(name, spec, place, indices, values), pg)
+
+    batch = []
+    total = 0
+    for name, local, spec in gen:
+        local = local.detach().contiguous().view(-1)
+        snap = snaps[name]
+        if local.dtype != torch.bfloat16 or snap.dtype != local.dtype or snap.numel() != local.numel():
+            raise ValueError(f"{name}: batched deltas require matching BF16 snapshots")
+        if spec.place is not None:
+            place, contributes, pg = spec.place, spec.contributes, spec.gather_group
+        else:
+            place, contributes, pg = derive_dtensor_placement(spec)
+        contributes = contributes and local.numel() > 0
+        count = local.numel() if contributes else 0
+        if batch and (len(batch) == 128 or total + count > max_elems):
+            yield from flush(batch, total)
+            batch = []
+            total = 0
+        batch.append((name, local, spec, snap, place, contributes, pg))
+        total += count
+    if batch:
+        yield from flush(batch, total)
+
+
 def hf_shard_export(gen, entry_fn, with_indices: bool = True):
     """Convert complete local shards into final HF-coordinate sparse entries.
     ``with_indices=False`` hands contributing shards to ``entry_fn`` with

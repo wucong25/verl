@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property
 from typing import Any
 
@@ -37,6 +38,7 @@ VLLM_NATIVE_BACKENDS: dict[str, str] = {
     "vllm_ipc": "ipc",
     "vllm_nccl": "nccl",
     "vllm_sparse_nccl": "sparse_nccl",
+    "vllm_sparse_hccl": "sparse_hccl",
     "vllm_sharded_rdt": "sharded_rdt",
     "vllm_nccl_m2n": "nccl_m2n",
 }
@@ -252,12 +254,20 @@ def _build_trainer_init_info(
         return NCCLTrainerInitInfo(
             master_address=addr, master_port=port, world_size=1 + client.total_workers, rank=rank, **{**defaults, **kw}
         )
-    if backend == "sparse_nccl":
-        from vllm.distributed.weight_transfer.sparse_nccl_engine import SparseNCCLTrainerInitInfo
+    if backend in {"sparse_nccl", "sparse_hccl"}:
+        if backend == "sparse_hccl":
+            from vllm_ascend.distributed.weight_transfer.sparse_hccl_engine import SparseHCCLTrainerInitInfo
+
+            init_info_cls = SparseHCCLTrainerInitInfo
+        else:
+            from vllm.distributed.weight_transfer.sparse_nccl_engine import SparseNCCLTrainerInitInfo
+
+            init_info_cls = SparseNCCLTrainerInitInfo
 
         addr, port = _broadcast_rendezvous_endpoint(rank)
-        return SparseNCCLTrainerInitInfo(
-            master_address=addr, master_port=port, world_size=1 + client.total_workers, rank=rank
+        return init_info_cls(
+            master_address=addr, master_port=port, world_size=1 + client.total_workers, rank=rank,
+            **(kw if backend == "sparse_hccl" else {}),
         )
     if backend == "sharded_rdt":
         from vllm.distributed.weight_transfer.sharded_rdt_trainer import ShardedRDTTrainerInitInfo
@@ -301,6 +311,7 @@ class VLLMWeightTransferCheckpointEngine(CheckpointEngine):
         rollout_dtype: torch.dtype | str = torch.bfloat16,
         batch_gather: int = 32,
         skip_seed: bool = False,
+        grouped_expert_export: bool = False,
         **trainer_kwargs: Any,
     ) -> None:
         self.bucket_size = int(bucket_size)
@@ -310,6 +321,7 @@ class VLLMWeightTransferCheckpointEngine(CheckpointEngine):
         self.rollout_dtype = getattr(torch, rollout_dtype) if isinstance(rollout_dtype, str) else rollout_dtype
         self.batch_gather = int(batch_gather)
         self.skip_seed = bool(skip_seed)
+        self.grouped_expert_export = grouped_expert_export
         self.trainer_kwargs = dict(trainer_kwargs)
         self._client: VerlRayVLLMWeightSyncClient | None = None
         self._target_sig: tuple[tuple[Any, int], ...] | None = None
@@ -362,9 +374,13 @@ class VLLMWeightTransferCheckpointEngine(CheckpointEngine):
 
         from vllm.distributed.weight_transfer import WeightTransferTrainerFactory
 
+        if self.vllm_backend == "sparse_hccl":
+            from vllm.plugins import load_general_plugins
+
+            load_general_plugins()
         rank, world_size = _dist_rank_world()
         source = None
-        if self.vllm_backend != "sparse_nccl":
+        if self.vllm_backend not in {"sparse_nccl", "sparse_hccl"}:
             if self._weight_source is None or self._weight_source._engine is not engine:
                 self._weight_source = VerlEngineWeightSource(
                     engine,
@@ -387,6 +403,18 @@ class VLLMWeightTransferCheckpointEngine(CheckpointEngine):
         return self._trainer_engine
 
     def _send_sparse_weights(self, engine: Any, trainer_engine: Any) -> dict[str, float] | None:
+        if (
+            self.vllm_backend == "sparse_hccl"
+            and self.trainer_kwargs.get("packed_sparse")
+            and _dist_rank_world()[0] == 0
+        ):
+            with ThreadPoolExecutor(max_workers=1) as sender:
+                return self._stream_sparse_weights(engine, trainer_engine, sender)
+        return self._stream_sparse_weights(engine, trainer_engine)
+
+    def _stream_sparse_weights(
+        self, engine: Any, trainer_engine: Any, sender: ThreadPoolExecutor | None = None
+    ) -> dict[str, float] | None:
         from vllm.distributed.weight_transfer.sparse_nccl_engine import SparseWeightPatch
 
         from verl.checkpoint_engine.delta_checkpoint_engine import _GatherQueue
@@ -396,9 +424,40 @@ class VLLMWeightTransferCheckpointEngine(CheckpointEngine):
         pending: list[Any] = []
         pending_bytes = flushes = changed_elems = total_elems = wire_bytes = 0
         started = False
+        t_begin = time.perf_counter()
+        export_s = gather_and_queue_s = send_s = lifecycle_s = 0.0
+
+        in_flight = None
+        send_stream = None
+
+        def broadcast_chunk(chunk, ready, stream):
+            with torch.npu.device(stream.device), torch.npu.stream(stream):
+                stream.wait_event(ready)
+                trainer_engine.send_weight_chunk(chunk)
+
+        def wait_for_send():
+            nonlocal in_flight
+            if in_flight is not None:
+                in_flight.result()
+                in_flight = None
+
+        def send_chunk():
+            nonlocal send_s, in_flight, send_stream
+            t = time.perf_counter()
+            if sender is None:
+                trainer_engine.send_weight_chunk(pending)
+            else:
+                wait_for_send()
+                device = pending[0].indices.device
+                if send_stream is None:
+                    send_stream = torch.npu.Stream(device=device)
+                ready = torch.npu.current_stream(device).record_event()
+                # Keep the backing gather buffers alive until this broadcast is done.
+                in_flight = sender.submit(broadcast_chunk, list(pending), ready, send_stream)
+            send_s += time.perf_counter() - t
 
         def _push(name: str, shape: tuple[int, ...], indices: torch.Tensor, values: torch.Tensor) -> None:
-            nonlocal pending_bytes, flushes, changed_elems, wire_bytes, started
+            nonlocal pending_bytes, flushes, changed_elems, wire_bytes, started, lifecycle_s
             n = int(indices.numel())
             if n == 0:
                 return
@@ -409,10 +468,12 @@ class VLLMWeightTransferCheckpointEngine(CheckpointEngine):
                 e = min(s + _SPARSE_MAX_ENTRY_ELEMS, n)
                 pb = (e - s) * eb
                 if not started:
+                    t = time.perf_counter()
                     self._client.start_weight_update()
+                    lifecycle_s += time.perf_counter() - t
                     started = True
                 if pending and pending_bytes + pb > self.bucket_size:
-                    trainer_engine.send_weight_chunk(pending)
+                    send_chunk()
                     pending.clear()
                     pending_bytes = 0
                     flushes += 1
@@ -436,10 +497,20 @@ class VLLMWeightTransferCheckpointEngine(CheckpointEngine):
                     for s in range(0, numel, _SPARSE_MAX_ENTRY_ELEMS):
                         e = min(s + _SPARSE_MAX_ENTRY_ELEMS, numel)
                         _push(name, shape, torch.arange(s, e, dtype=torch.int32, device=flat.device), flat[s:e])
-            engine.prime_delta_snapshots()
+            if (
+                self.grouped_expert_export
+                and self.vllm_backend == "sparse_hccl"
+                and self.trainer_kwargs.get("packed_sparse")
+                and hasattr(engine, "prime_resident_delta_snapshots")
+            ):
+                engine.prime_resident_delta_snapshots()
+            else:
+                engine.prime_delta_snapshots()
             self._shard_seeded = True
         else:
-            weights, _ = engine.get_per_tensor_param_delta_shard()
+            weights, _ = engine.get_per_tensor_param_delta_shard(
+                **({"fast_qwen3_experts": True} if self.trainer_kwargs.get("packed_sparse") else {})
+            )
 
             def _consume(name, _dtype_str, full_shape, full_numel, aidx, aval):
                 nonlocal total_elems
@@ -448,17 +519,34 @@ class VLLMWeightTransferCheckpointEngine(CheckpointEngine):
                     _push(name, tuple(full_shape), aidx.contiguous().to(dtype=torch.int32), aval.contiguous())
 
             gq = _GatherQueue(self.batch_gather, self.bucket_size, is_sender, _consume)
-            for slots, dtype_str, counts, hf_idx, hf_val, pg in weights:
+            weights = iter(weights)
+            while True:
+                t = time.perf_counter()
+                entry = next(weights, None)
+                export_s += time.perf_counter() - t
+                if entry is None:
+                    break
+                slots, dtype_str, counts, hf_idx, hf_val, pg = entry
+                t = time.perf_counter()
                 gq.put(pg, slots, dtype_str, counts, hf_idx, hf_val)
+                gather_and_queue_s += time.perf_counter() - t
+            t = time.perf_counter()
             gq.flush_all()
+            gather_and_queue_s += time.perf_counter() - t
+            gather_and_queue_s -= send_s + lifecycle_s
 
         if not is_sender:
             return None
         if pending:
-            trainer_engine.send_weight_chunk(pending)
+            send_chunk()
             flushes += 1
+        t = time.perf_counter()
+        wait_for_send()
+        send_s += time.perf_counter() - t
         if started:
+            t = time.perf_counter()
             self._client.finish_weight_update()
+            lifecycle_s += time.perf_counter() - t
         if not total_elems:
             return None
         return {
@@ -466,12 +554,17 @@ class VLLMWeightTransferCheckpointEngine(CheckpointEngine):
             "checkpoint_engine/changed_elems": float(changed_elems),
             "checkpoint_engine/payload_mbytes": wire_bytes / (1 << 20),
             "checkpoint_engine/flushes": float(flushes),
+            "checkpoint_engine/export_s": export_s,
+            "checkpoint_engine/gather_and_queue_s": gather_and_queue_s,
+            "checkpoint_engine/send_wait_s": send_s,
+            "checkpoint_engine/lifecycle_s": lifecycle_s,
+            "checkpoint_engine/sync_time_s": time.perf_counter() - t_begin,
         }
 
     async def send_weights(self, engine: Any, global_steps: int | None = None) -> dict[str, float] | None:
         t0 = time.perf_counter()
         trainer_engine = self._ensure_trainer_engine(engine)
-        if self.vllm_backend == "sparse_nccl":
+        if self.vllm_backend in {"sparse_nccl", "sparse_hccl"}:
             return self._send_sparse_weights(engine, trainer_engine)
         trainer_engine.send_weights()
         return {"checkpoint_engine/sync_time_s": time.perf_counter() - t0} if self.is_master else None

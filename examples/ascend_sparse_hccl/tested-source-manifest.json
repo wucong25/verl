@@ -1,0 +1,22 @@
+{
+  "source": "/data/verl-sparse-hccl-2/e2e-linear.Z67VPRLz",
+  "training": {
+    "tp": 4,
+    "pp": 2,
+    "ep": 1,
+    "npu": 8
+  },
+  "rollout": {
+    "tp": 4,
+    "replicas": 2,
+    "npu": 8
+  },
+  "files": {
+    "src/verl/checkpoint_engine/vllm_weight_transfer.py": "d1cfd44a8d8541d14a8511e707f58d08d7df75271bc7a95aa5366438946c6dd6",
+    "src/verl/checkpoint_engine/delta_sync/sparse_gather.py": "434a5d68d85a7cc844fb1b20a36c0ad7913863f63b0fa6969561d76e977f4f0a",
+    "src/verl/workers/engine/megatron/utils/grouped_expert_delta.py": "d2dd3676482274dfc04339fd92a9e454f25d5b930c03114f2a14681ed21b86eb",
+    "vllm_ascend/distributed/weight_transfer/sparse_hccl_engine.py": "aa5bd5f6db23962e2258ab61c3d31c62740780d1f023d3789d49d01c87f4e0bf",
+    "vllm_ascend/distributed/weight_transfer/sparse_apply_kernel.py": "0972bdd3139d6247f416829546d179f8c4aeb29ca98834755263ac6501940ac2",
+    "vllm_ascend/distributed/weight_transfer/sparse_qwen3_tp_linear.py": "4574be865889915bb03bf5a40ccef3ad885094a509461664b1dc0ab8899b438b"
+  }
+}
