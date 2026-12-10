@@ -1,38 +1,25 @@
-"""Batched sparse export in checkpoint slot order for Qwen3 experts."""
+"""Batched sparse export in checkpoint slot order for supported expert mappings."""
 
 import torch
 import torch.distributed as dist
-from megatron.bridge.models.conversion.param_mapping import AutoMapping, GatedMLPMapping, RowParallelMapping
+
+from .sparse_mapping import expert_segments
 
 
 def segments(rec):
     if rec.spec.gather_group is not dist.group.WORLD:
         return None
-    if not all(".mlp.experts." in name for name, _ in rec.slots):
-        return None
     if rec.param is None or not rec.spec.contributes:
         return {}
     if rec.param.ndim != 2 or rec.param.dtype != torch.bfloat16 or not rec.param.is_contiguous():
         return None
-    rows, cols = rec.param.shape
-    m = rec.probe
-    shapes = dict(rec.slots)
-    if type(m) is GatedMLPMapping and m.is_expert and rows % 2 == 0:
-        half = rows // 2
-        n = half * cols
-        result = {}
-        for part, key in enumerate(("gate", "up")):
-            name = str(m.hf_param[key])
-            if not name.endswith(f".{key}_proj.weight") or shapes.get(name) != (half * m.tp_size, cols):
-                return None
-            result[name] = (rec.param, part * n, n, cols, cols, m.tp_rank * n)
-        return result
-    if type(m) is AutoMapping and type(m._mapping) is RowParallelMapping:
-        m = m._mapping
-        name = str(m.hf_param)
-        if name.endswith(".down_proj.weight") and shapes.get(name) == (rows, cols * m.tp_size):
-            return {name: (rec.param, 0, rows * cols, cols, cols * m.tp_size, m.tp_rank * cols)}
-    return None
+    layout = expert_segments(rec, rec.slots)
+    if layout is None:
+        return None
+    return {
+        name: (rec.param, part.offset, part.numel, part.width, part.stride, part.base)
+        for name, part in layout.items()
+    }
 
 
 class ExpertBatch:

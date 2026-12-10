@@ -10,6 +10,15 @@ veRL changes are committed directly: sparse HCCL integration, overlapped
 sending, padded HCCL aggregation, grouped expert delta export and HF-coordinate
 conversion, plus rollout lifecycle and QAT guards.
 
+Trainer-side expert conversion is model-independent: `sparse_mapping.py`
+adapts the exact Bridge `GatedMLPMapping` and `RowParallelMapping` layouts
+(including an unpermuted `AutoMapping` row delegate). Both individual and
+grouped export reuse these adapters. Selection uses mapping semantics and
+output shapes, without a model-type or HF-name check. Unsupported/custom
+mappings and permutations retain the generic probe. This does not broaden
+the separate Ascend receiver kernels' supported layouts; the Qwen3 TP linear
+kernel in the Ascend patch remains guarded by its own compatibility checks.
+
 The complete Ascend change is
 [vllm-ascend-sparse-hccl-optimized.patch](../../docker/ascend/patches/vllm-ascend-sparse-hccl-optimized.patch).
 It adds registration, the sparse engine, expert scatter and Qwen3 TP linear
@@ -68,6 +77,7 @@ sparsity, natural EOS termination or other models.
 
 ```bash
 python -m pytest -q tests/checkpoint_engine/test_vllm_weight_transfer_on_cpu.py tests/checkpoint_engine/test_sharded_delta_on_cpu.py
+python -m pytest -q tests/checkpoint_engine/test_sparse_mapping_on_cpu.py
 bash tests/special_npu/run_sparse_hccl_smoke.sh
 ```
 
@@ -76,3 +86,14 @@ defaults to visible NPU ordinals 0 and 8 (`SPARSE_HCCL_TEST_CARDS` overrides
 them); it checks basic transport and loading, not the complete TP4 fast path.
 The latest E2E run does not add a new bitwise actor/rollout equality check.
 This contribution was prepared with OpenAI Codex assistance.
+
+The mapping differential tests require Megatron-Bridge. They compare sparse
+and grouped output with the real Bridge converters (communication stubbed
+locally), using TP1/2/4, arbitrary HF names, EP union slots, empty updates,
+and rebound parameter storage. They also check unsupported-layout fallback.
+
+The subsequent model-independent mapping refactor passed 65 CPU tests and
+two six-step TP4/PP2 E2E runs. Steady synchronization averaged 4.1401 s before
+and 4.3005 s after (+3.9%); trainer export averaged 1.0428 s and 0.8249 s.
+See [the refactor report](MAPPING_REFACTOR.md) for the scope, raw measurements
+and limitations of this short comparison.

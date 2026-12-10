@@ -1,0 +1,162 @@
+{
+  "baseline": {
+    "receiver-step-1": {
+      "ranks": 8,
+      "entries": 338876431.0,
+      "fallback": 48.0,
+      "recv_ms": 151.619,
+      "expert_ms": 4342.13,
+      "fallback_ms": 2403.163
+    },
+    "receiver-step-2": {
+      "ranks": 8,
+      "entries": 301921564.0,
+      "fallback": 48.0,
+      "recv_ms": 139.082,
+      "expert_ms": 1112.492,
+      "fallback_ms": 212.954
+    },
+    "receiver-step-3": {
+      "ranks": 8,
+      "entries": 321609358.0,
+      "fallback": 48.0,
+      "recv_ms": 142.947,
+      "expert_ms": 1196.476,
+      "fallback_ms": 219.894
+    },
+    "receiver-step-4": {
+      "ranks": 8,
+      "entries": 253452777.0,
+      "fallback": 48.0,
+      "recv_ms": 144.12,
+      "expert_ms": 924.513,
+      "fallback_ms": 181.389
+    },
+    "receiver-step-5": {
+      "ranks": 8,
+      "entries": 287357889.0,
+      "fallback": 48.0,
+      "recv_ms": 142.007,
+      "expert_ms": 1066.356,
+      "fallback_ms": 198.211
+    },
+    "receiver-step-6": {
+      "ranks": 8,
+      "entries": 264209298.0,
+      "fallback": 48.0,
+      "recv_ms": 143.114,
+      "expert_ms": 970.789,
+      "fallback_ms": 182.217
+    },
+    "sender-step-1": {
+      "ranks": 1,
+      "entries": 338876431.0,
+      "pack_ms": 66.619
+    },
+    "sender-step-2": {
+      "ranks": 1,
+      "entries": 301921564.0,
+      "pack_ms": 40.769
+    },
+    "sender-step-3": {
+      "ranks": 1,
+      "entries": 321609358.0,
+      "pack_ms": 55.488
+    },
+    "sender-step-4": {
+      "ranks": 1,
+      "entries": 253452777.0,
+      "pack_ms": 49.988
+    },
+    "sender-step-5": {
+      "ranks": 1,
+      "entries": 287357889.0,
+      "pack_ms": 47.65
+    },
+    "sender-step-6": {
+      "ranks": 1,
+      "entries": 264209298.0,
+      "pack_ms": 45.051
+    }
+  },
+  "direct": {
+    "receiver-step-1": {
+      "ranks": 8,
+      "entries": 337756596.0,
+      "fallback": 48.0,
+      "recv_ms": 185.931,
+      "expert_ms": 4335.755,
+      "fallback_ms": 2392.388
+    },
+    "receiver-step-2": {
+      "ranks": 8,
+      "entries": 302668609.0,
+      "fallback": 48.0,
+      "recv_ms": 139.903,
+      "expert_ms": 1114.884,
+      "fallback_ms": 211.342
+    },
+    "receiver-step-3": {
+      "ranks": 8,
+      "entries": 317548617.0,
+      "fallback": 48.0,
+      "recv_ms": 138.796,
+      "expert_ms": 1193.42,
+      "fallback_ms": 215.352
+    },
+    "receiver-step-4": {
+      "ranks": 8,
+      "entries": 250568228.0,
+      "fallback": 48.0,
+      "recv_ms": 144.133,
+      "expert_ms": 912.197,
+      "fallback_ms": 178.483
+    },
+    "receiver-step-5": {
+      "ranks": 8,
+      "entries": 286445611.0,
+      "fallback": 48.0,
+      "recv_ms": 145.507,
+      "expert_ms": 1060.62,
+      "fallback_ms": 196.541
+    },
+    "receiver-step-6": {
+      "ranks": 8,
+      "entries": 264029517.0,
+      "fallback": 48.0,
+      "recv_ms": 142.055,
+      "expert_ms": 967.136,
+      "fallback_ms": 181.457
+    },
+    "sender-step-1": {
+      "ranks": 1,
+      "entries": 337756596.0,
+      "pack_ms": 75.351
+    },
+    "sender-step-2": {
+      "ranks": 1,
+      "entries": 302668609.0,
+      "pack_ms": 42.184
+    },
+    "sender-step-3": {
+      "ranks": 1,
+      "entries": 317548617.0,
+      "pack_ms": 60.186
+    },
+    "sender-step-4": {
+      "ranks": 1,
+      "entries": 250568228.0,
+      "pack_ms": 57.261
+    },
+    "sender-step-5": {
+      "ranks": 1,
+      "entries": 286445611.0,
+      "pack_ms": 57.524
+    },
+    "sender-step-6": {
+      "ranks": 1,
+      "entries": 264029517.0,
+      "pack_ms": 44.497
+    }
+  }
+}

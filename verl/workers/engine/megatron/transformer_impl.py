@@ -1173,8 +1173,6 @@ class MegatronEngine(BaseEngine):
         return hf_shard_export(gen, self._hf_delta_entry, with_indices), None
 
     def prime_resident_delta_snapshots(self):
-        if self.model_config.hf_config.model_type != "qwen3_moe":
-            return self.prime_delta_snapshots()
         gen, _ = self.get_per_tensor_param_shard()
         from .utils.grouped_expert_delta import ExpertBatch, build_plan
         device = next(iter(gen))[1].device
@@ -1205,7 +1203,7 @@ class MegatronEngine(BaseEngine):
 
         self._delta_shard_snap = getattr(self, "_delta_shard_snap", {})
         gen, _ = self.get_per_tensor_param_shard()
-        if kwargs.get("fast_qwen3_experts") and self.model_config.hf_config.model_type == "qwen3_moe":
+        if kwargs.get("fast_expert_mapping"):
             if hasattr(self, "_expert_plan"):
                 return self._export_expert_plan(), None
             from functools import partial

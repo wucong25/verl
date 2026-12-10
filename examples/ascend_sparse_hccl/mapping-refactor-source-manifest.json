@@ -1,0 +1,8 @@
+{
+  "verl/checkpoint_engine/vllm_weight_transfer.py": "9519da1ed7c262a7c9743a72bdb4efb89cef92945d1f6e8098318c7b52391d69",
+  "verl/workers/engine/megatron/transformer_impl.py": "1a4b06749addde08ded69cdac69ad29180c433497f0d2aeb481290b879656bf1",
+  "verl/workers/engine/megatron/utils/delta_export.py": "9ba080ddaa4bc6fd43ad9b2c3804d74b323bf0405c1ced2789841614c33afc20",
+  "verl/workers/engine/megatron/utils/grouped_expert_delta.py": "8182a907fde094e54ee3ad112de3021b3227c0246248a7c4193e617ee1b3902e",
+  "verl/workers/engine/megatron/utils/sparse_mapping.py": "1026d8c0e5d2fb2ab0f9f04f1efc30cb355b0d492ccc4fb423047255f9fb88df",
+  "tests/checkpoint_engine/test_sparse_mapping_on_cpu.py": "1b809745a0c9ab16ab6f4b8a60ff5d382f1e94dcf4f04f0c7c344f9546f626eb"
+}

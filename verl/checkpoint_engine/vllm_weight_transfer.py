@@ -509,7 +509,7 @@ class VLLMWeightTransferCheckpointEngine(CheckpointEngine):
             self._shard_seeded = True
         else:
             weights, _ = engine.get_per_tensor_param_delta_shard(
-                **({"fast_qwen3_experts": True} if self.trainer_kwargs.get("packed_sparse") else {})
+                **({"fast_expert_mapping": True} if self.trainer_kwargs.get("packed_sparse") else {})
             )
 
             def _consume(name, _dtype_str, full_shape, full_numel, aidx, aval):

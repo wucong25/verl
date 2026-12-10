@@ -1,0 +1,192 @@
+{
+  "baseline": {
+    "exit": 0,
+    "rows": [
+      {
+        "step": 1,
+        "timing_s/gen": 30.4181099999696,
+        "timing_s/old_log_prob": 32.77619762998074,
+        "timing_s/update_actor": 52.96880824957043,
+        "timing_s/update_weights": 9.208747280295938,
+        "timing_s/step": 126.36986901983619,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 338876431.0,
+        "checkpoint_engine/export_s": 0.9890989512205124,
+        "checkpoint_engine/gather_and_queue_s": 1.8294744114391506,
+        "checkpoint_engine/send_wait_s": 5.425958110019565
+      },
+      {
+        "step": 2,
+        "timing_s/gen": 0.17516872007399797,
+        "timing_s/old_log_prob": 3.733558690175414,
+        "timing_s/update_actor": 18.252739460207522,
+        "timing_s/update_weights": 4.732836959883571,
+        "timing_s/step": 27.651325319893658,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 301921564.0,
+        "checkpoint_engine/export_s": 0.8287532813847065,
+        "checkpoint_engine/gather_and_queue_s": 2.6084748725406826,
+        "checkpoint_engine/send_wait_s": 0.30618794076144695
+      },
+      {
+        "step": 3,
+        "timing_s/gen": 0.167848430108279,
+        "timing_s/old_log_prob": 3.565648810006678,
+        "timing_s/update_actor": 17.441708439961076,
+        "timing_s/update_weights": 3.670770680066198,
+        "timing_s/step": 25.74989322014153,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 321609358.0,
+        "checkpoint_engine/export_s": 0.8674912257120013,
+        "checkpoint_engine/gather_and_queue_s": 1.5493987682275474,
+        "checkpoint_engine/send_wait_s": 0.28988495049998164
+      },
+      {
+        "step": 4,
+        "timing_s/gen": 0.22250341018661857,
+        "timing_s/old_log_prob": 2.6720924298278987,
+        "timing_s/update_actor": 16.54756608000025,
+        "timing_s/update_weights": 4.488160850014538,
+        "timing_s/step": 24.42376539995894,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 253452777.0,
+        "checkpoint_engine/export_s": 1.6695528510026634,
+        "checkpoint_engine/gather_and_queue_s": 1.6838697781786323,
+        "checkpoint_engine/send_wait_s": 0.17425480904057622
+      },
+      {
+        "step": 5,
+        "timing_s/gen": 0.20858645997941494,
+        "timing_s/old_log_prob": 3.022095430176705,
+        "timing_s/update_actor": 17.322922930121422,
+        "timing_s/update_weights": 3.522854220122099,
+        "timing_s/step": 24.681393529754132,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 287357889.0,
+        "checkpoint_engine/export_s": 0.8236604584380984,
+        "checkpoint_engine/gather_and_queue_s": 1.5101807075552642,
+        "checkpoint_engine/send_wait_s": 0.2569799297489226
+      },
+      {
+        "step": 6,
+        "timing_s/gen": 0.21925895009189844,
+        "timing_s/old_log_prob": 3.262425030115992,
+        "timing_s/update_actor": 16.600302030332386,
+        "timing_s/update_weights": 4.878452910110354,
+        "timing_s/step": 25.845375180244446,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 264209298.0,
+        "checkpoint_engine/export_s": 0.810594592243433,
+        "checkpoint_engine/gather_and_queue_s": 2.885891574434936,
+        "checkpoint_engine/send_wait_s": 0.1804857705719769
+      }
+    ],
+    "steady": {
+      "timing_s/gen": 0.20454931259155273,
+      "timing_s/old_log_prob": 3.1305654250318184,
+      "timing_s/update_actor": 16.978124870103784,
+      "timing_s/update_weights": 4.140059665078297,
+      "timing_s/step": 25.17510683252476,
+      "response_length/mean": 256.0,
+      "checkpoint_engine/changed_elems": 281657330.5,
+      "checkpoint_engine/export_s": 1.042824781849049,
+      "checkpoint_engine/gather_and_queue_s": 1.907335207099095,
+      "checkpoint_engine/send_wait_s": 0.22540136496536434
+    }
+  },
+  "direct": {
+    "exit": 0,
+    "rows": [
+      {
+        "step": 1,
+        "timing_s/gen": 30.30220422986895,
+        "timing_s/old_log_prob": 32.45263634994626,
+        "timing_s/update_actor": 50.45477869035676,
+        "timing_s/update_weights": 9.02817049017176,
+        "timing_s/step": 123.0919261300005,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 337756596.0,
+        "checkpoint_engine/export_s": 1.003832682967186,
+        "checkpoint_engine/gather_and_queue_s": 1.8144722133874893,
+        "checkpoint_engine/send_wait_s": 5.426445800811052
+      },
+      {
+        "step": 2,
+        "timing_s/gen": 0.1754694296978414,
+        "timing_s/old_log_prob": 2.796395150013268,
+        "timing_s/update_actor": 16.268636090215296,
+        "timing_s/update_weights": 4.294129949994385,
+        "timing_s/step": 24.060532450210303,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 302668609.0,
+        "checkpoint_engine/export_s": 0.826791126281023,
+        "checkpoint_engine/gather_and_queue_s": 2.345110151451081,
+        "checkpoint_engine/send_wait_s": 0.28197123063728213
+      },
+      {
+        "step": 3,
+        "timing_s/gen": 0.14940063981339335,
+        "timing_s/old_log_prob": 2.999644750263542,
+        "timing_s/update_actor": 16.595224570017308,
+        "timing_s/update_weights": 3.8241532095707953,
+        "timing_s/step": 24.233270929660648,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 317548617.0,
+        "checkpoint_engine/export_s": 0.8939574100077152,
+        "checkpoint_engine/gather_and_queue_s": 1.8407932361587882,
+        "checkpoint_engine/send_wait_s": 0.24285082099959254
+      },
+      {
+        "step": 4,
+        "timing_s/gen": 0.13701119972392917,
+        "timing_s/old_log_prob": 3.0551417702808976,
+        "timing_s/update_actor": 16.684448650106788,
+        "timing_s/update_weights": 4.620836260262877,
+        "timing_s/step": 25.189729790203273,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 250568228.0,
+        "checkpoint_engine/export_s": 0.7600450995378196,
+        "checkpoint_engine/gather_and_queue_s": 2.8809664165601134,
+        "checkpoint_engine/send_wait_s": 0.17139930976554751
+      },
+      {
+        "step": 5,
+        "timing_s/gen": 0.18673746986314654,
+        "timing_s/old_log_prob": 2.959891090169549,
+        "timing_s/update_actor": 15.769191409926862,
+        "timing_s/update_weights": 3.62933966005221,
+        "timing_s/step": 23.160291499923915,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 286445611.0,
+        "checkpoint_engine/export_s": 0.8463090998120606,
+        "checkpoint_engine/gather_and_queue_s": 1.7370878886431456,
+        "checkpoint_engine/send_wait_s": 0.23541475040838122
+      },
+      {
+        "step": 6,
+        "timing_s/gen": 0.16374448034912348,
+        "timing_s/old_log_prob": 2.368428749963641,
+        "timing_s/update_actor": 15.142956519965082,
+        "timing_s/update_weights": 5.127699039876461,
+        "timing_s/step": 23.223743150010705,
+        "response_length/mean": 256.0,
+        "checkpoint_engine/changed_elems": 264029517.0,
+        "checkpoint_engine/export_s": 0.7992414315231144,
+        "checkpoint_engine/gather_and_queue_s": 3.3494180128909647,
+        "checkpoint_engine/send_wait_s": 0.17604972003027797
+      }
+    ],
+    "steady": {
+      "timing_s/gen": 0.15922344743739814,
+      "timing_s/old_log_prob": 2.8457765901694074,
+      "timing_s/update_actor": 16.04795528750401,
+      "timing_s/update_weights": 4.300507042440586,
+      "timing_s/step": 23.951758842449635,
+      "response_length/mean": 256.0,
+      "checkpoint_engine/changed_elems": 279647993.25,
+      "checkpoint_engine/export_s": 0.8248882602201775,
+      "checkpoint_engine/gather_and_queue_s": 2.452066388563253,
+      "checkpoint_engine/send_wait_s": 0.2064286503009498
+    }
+  }
+}
