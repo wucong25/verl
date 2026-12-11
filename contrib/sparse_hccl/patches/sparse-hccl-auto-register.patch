@@ -1,0 +1,161 @@
+From 09e408ff9320bdb22fe8ed617a75829209df6ab6 Mon Sep 17 00:00:00 2001
+From: wucong25 <412916467@qq.com>
+Date: Fri, 11 Dec 2026 13:22:50 +0800
+Subject: [PATCH] fix(checkpoint): register sparse HCCL explicitly in rollout
+ workers
+
+Resolve a registration module through worker_extension_cls before worker construction, independent of general plugin metadata and allowlists. Make our lazy registration idempotent and reject conflicting plugins. Three isolated registration tests pass against the pinned vLLM factory; full four-node startup is not validated.
+
+Co-authored-by: OpenAI Codex <noreply@openai.com>
+---
+ contrib/sparse_hccl/README.md                 |  8 +++
+ .../test_sparse_hccl_registration_on_cpu.py   | 52 +++++++++++++++++++
+ verl/utils/vllm_sparse_hccl.py                | 16 +++++-
+ .../vllm_rollout/sparse_hccl_worker.py        | 16 ++++++
+ .../rollout/vllm_rollout/vllm_async_server.py |  2 +
+ 5 files changed, 92 insertions(+), 2 deletions(-)
+ create mode 100644 tests/checkpoint_engine/test_sparse_hccl_registration_on_cpu.py
+ create mode 100644 verl/workers/rollout/vllm_rollout/sparse_hccl_worker.py
+
+diff --git a/contrib/sparse_hccl/README.md b/contrib/sparse_hccl/README.md
+index da5f50dd..530450e2 100644
+--- a/contrib/sparse_hccl/README.md
++++ b/contrib/sparse_hccl/README.md
+@@ -9,6 +9,14 @@ This branch ports sparse weight synchronization to verl v0.9.0
+ It registers the `vllm_sparse_hccl` checkpoint engine and vLLM plugin from verl.
+ Neither vLLM nor vllm_ascend source files are modified.
+ 
++When `actor_rollout_ref.rollout.checkpoint_engine.backend=vllm_sparse_hccl`,
++the server selects a worker extension module that registers `sparse_hccl` in
++each worker before construction. This explicit path does not require plugin
++entry-point installation or a `VLLM_PLUGINS` allowlist change. All nodes must
++still import this branch's source; restart the job's workers after updating.
++The verl backend name is `vllm_sparse_hccl`; the vLLM backend is `sparse_hccl`.
++General-plugin registration remains available and is idempotent with this path.
++
+ ## Code and dependencies
+ 
+ - Core: batched bitwise delta detection, dtype-preserving gather, bounded HCCL
+diff --git a/tests/checkpoint_engine/test_sparse_hccl_registration_on_cpu.py b/tests/checkpoint_engine/test_sparse_hccl_registration_on_cpu.py
+new file mode 100644
+index 00000000..3667db7a
+--- /dev/null
++++ b/tests/checkpoint_engine/test_sparse_hccl_registration_on_cpu.py
+@@ -0,0 +1,52 @@
++# SPDX-License-Identifier: Apache-2.0
++import importlib
++import sys
++from types import ModuleType
++
++import pytest
++from vllm.distributed.weight_transfer.factory import (
++    WeightTransferEngineFactory,
++    WeightTransferTrainerFactory,
++)
++
++from verl.utils.vllm_sparse_hccl import register
++
++
++@pytest.fixture
++def registries(monkeypatch):
++    for factory in (WeightTransferEngineFactory, WeightTransferTrainerFactory):
++        monkeypatch.setattr(factory, "_registry", {})
++    return WeightTransferEngineFactory._registry, WeightTransferTrainerFactory._registry
++
++
++def test_registration_is_idempotent(registries):
++    register()
++    loaders = [registry["sparse_hccl"] for registry in registries]
++    register()
++    assert loaders == [registry["sparse_hccl"] for registry in registries]
++
++
++def test_conflicting_plugin_is_not_overwritten(registries):
++    def foreign():
++        return None
++
++    registries[1]["sparse_hccl"] = foreign
++    with pytest.raises(ValueError, match="another weight transfer plugin"):
++        register()
++    assert not registries[0]
++    assert registries[1]["sparse_hccl"] is foreign
++
++
++def test_worker_extension_registers_without_plugin_discovery(registries, monkeypatch):
++    monkeypatch.setenv("VLLM_PLUGINS", "")
++    # Isolate registration from the existing extension's model/NPU dependencies.
++    utils_name = "verl.workers.rollout.vllm_rollout.utils"
++    utils = ModuleType(utils_name)
++    utils.vLLMColocateWorkerExtension = type("ExistingWorkerExtension", (), {})
++    monkeypatch.setitem(sys.modules, utils_name, utils)
++    name = "verl.workers.rollout.vllm_rollout.sparse_hccl_worker"
++    monkeypatch.delitem(sys.modules, name, raising=False)
++    extension = importlib.import_module(name)
++    assert extension.SparseHCCLColocateWorkerExtension is utils.vLLMColocateWorkerExtension
++    assert all("sparse_hccl" in registry for registry in registries)
++    register()  # A later explicit server/plugin call must remain harmless.
+diff --git a/verl/utils/vllm_sparse_hccl.py b/verl/utils/vllm_sparse_hccl.py
+index c230b544..3836a04e 100644
+--- a/verl/utils/vllm_sparse_hccl.py
++++ b/verl/utils/vllm_sparse_hccl.py
+@@ -9,8 +9,20 @@ def register():
+     )
+ 
+     module = "verl.checkpoint_engine.sparse_hccl_engine"
+-    WeightTransferEngineFactory.register_engine("sparse_hccl", module, "SparseHCCLWeightTransferEngine")
+-    WeightTransferTrainerFactory.register_engine("sparse_hccl", module, "SparseHCCLTrainerWeightTransferEngine")
++    factories = (
++        (WeightTransferEngineFactory, "SparseHCCLWeightTransferEngine"),
++        (WeightTransferTrainerFactory, "SparseHCCLTrainerWeightTransferEngine"),
++    )
++    # The general plugin and explicit server/worker startup can both call us.
++    # Mark our lazy loaders so repeated registration does not replace another plugin.
++    for factory, _ in factories:
++        existing = factory._registry.get("sparse_hccl")
++        if existing is not None and not getattr(existing, "_verl_sparse_hccl", False):
++            raise ValueError("sparse_hccl is already registered by another weight transfer plugin")
++    for factory, class_name in factories:
++        if "sparse_hccl" not in factory._registry:
++            factory.register_engine("sparse_hccl", module, class_name)
++            factory._registry["sparse_hccl"]._verl_sparse_hccl = True
+ 
+ 
+ class SparseHCCLWorkerExtension:
+diff --git a/verl/workers/rollout/vllm_rollout/sparse_hccl_worker.py b/verl/workers/rollout/vllm_rollout/sparse_hccl_worker.py
+new file mode 100644
+index 00000000..51d20b6e
+--- /dev/null
++++ b/verl/workers/rollout/vllm_rollout/sparse_hccl_worker.py
+@@ -0,0 +1,16 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Register sparse HCCL in each worker before vLLM constructs its engine.
++
++vLLM resolves worker_extension_cls in every worker process before constructing
++the worker. This explicit path also works without installed entry-point metadata
++or when VLLM_PLUGINS excludes the optional general plugin.
++"""
++
++from verl.utils.vllm_sparse_hccl import register
++from verl.workers.rollout.vllm_rollout.utils import (
++    vLLMColocateWorkerExtension as SparseHCCLColocateWorkerExtension,
++)
++
++register()
++
++__all__ = ["SparseHCCLColocateWorkerExtension"]
+diff --git a/verl/workers/rollout/vllm_rollout/vllm_async_server.py b/verl/workers/rollout/vllm_rollout/vllm_async_server.py
+index 900bb927..3efb7d06 100644
+--- a/verl/workers/rollout/vllm_rollout/vllm_async_server.py
++++ b/verl/workers/rollout/vllm_rollout/vllm_async_server.py
+@@ -1095,6 +1095,8 @@ class vLLMHttpServer:
+ 
+     def _get_worker_extension_cls(self) -> str:
+         """Return the fully-qualified colocate worker extension class name."""
++        if self.config.checkpoint_engine.backend == "vllm_sparse_hccl":
++            return "verl.workers.rollout.vllm_rollout.sparse_hccl_worker.SparseHCCLColocateWorkerExtension"
+         return "verl.workers.rollout.vllm_rollout.utils.vLLMColocateWorkerExtension"
+ 
+     def _get_cli_modules(self) -> list:
+-- 
+2.50.1.windows.1
+
