@@ -1,4 +1,0 @@
-{
-  "observed_utc": "2026-12-11T01:16:28.993024+00:00",
-  "scope": "Observed during first installed5x process startup, before timed sync; cache was not cleared. Test runs may already populate some keys. File mtimes are not compile-duration measurements."
-}

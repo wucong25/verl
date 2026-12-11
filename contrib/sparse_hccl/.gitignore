@@ -1,0 +1,4 @@
+# Generated measurements, logs, schemas and saved training updates
+/artifacts/
+__pycache__/
+*.pyc

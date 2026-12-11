@@ -26,7 +26,7 @@
 
 训练更新来自 MindSpeed/Megatron-Core 与独立 DeepSeek 模型适配的一次真实 GSM8K 前向、反向和 AdamW 更新。使用 128 个 next-token pairs，学习率 `1e-6`，betas `(0.9, 0.999)`，eps `1e-8`，weight decay `0.01`；不是手工生成稀疏 mask，也没有冻结参数来制造稀疏率。
 
-早期更新曾发现 TP 副本梯度归约不一致；修正 sequence-parallel 标注后生成 `real-update2`。八个 rank 各检查 856 项副本，均无不一致。实际重放使用这份修正后的更新。记录见 [训练日志](artifacts/mindspeed-llm-step2.log)、[更新汇总](artifacts/real-update2-summary.json) 和 [逐 rank 元数据](artifacts/real-update2/)。
+早期更新曾发现 TP 副本梯度归约不一致；修正 sequence-parallel 标注后生成 `real-update2`。八个 rank 各检查 856 项副本，均无不一致。实际重放使用这份修正后的更新。记录见 训练日志?`artifacts/mindspeed-llm-step2.log`?、更新汇总?`artifacts/real-update2-summary.json`? 和 逐 rank 元数据?`artifacts/real-update2/`?。
 
 这次更新采用 CPU FP32 master 的流式单步 AdamW，逐参数优化器状态在该步后释放。它支撑真实更新重放，不等于可恢复的长期训练器。当前也未完成 DeepSeek V4 在 verl 原生 MindSpeedEngine builder 中的完整训练接入。
 
@@ -44,12 +44,12 @@
 
 | 实现与轮次 | 稀疏 / 秒 | 全量 / 秒 | 加速比 | 原始数据 |
 | --- | ---: | ---: | ---: | --- |
-| 正式安装版本，第 1 轮 | 19.7652 | 32.8477 | 1.6619× | [installed5x-1](artifacts/reshard-real-installed5x-1.json) |
-| 正式安装版本，第 2 轮 | 6.3642 | 31.8995 | 5.0124× | [installed5x-2](artifacts/reshard-real-installed5x-2.json) |
-| cutfirst 候选，热缓存单次 | 5.9171 | 32.1645 | 5.4358× | [cutfirst](artifacts/reshard-real-fastcheck-cutfirst-b256-k512-1.json) |
-| foreach 候选，热缓存单次 | 6.2142 | 31.9488 | 5.1412× | [foreach](artifacts/reshard-real-fastcheck-foreach-b256-k512-1.json) |
-| minimal/checkedbounds 候选首次执行 | 12.3241 | 31.7829 | 2.5789× | [minimal](artifacts/reshard-real-minimal-checkedbounds-b256-k512-1.json) |
-| fastcheck 候选首次执行 | 17.1337 | 31.9645 | 1.8656× | [fastcheck](artifacts/reshard-real-fastcheck-b256-k512-1.json) |
+| 正式安装版本，第 1 轮 | 19.7652 | 32.8477 | 1.6619× | installed5x-1?`artifacts/reshard-real-installed5x-1.json`? |
+| 正式安装版本，第 2 轮 | 6.3642 | 31.8995 | 5.0124× | installed5x-2?`artifacts/reshard-real-installed5x-2.json`? |
+| cutfirst 候选，热缓存单次 | 5.9171 | 32.1645 | 5.4358× | cutfirst?`artifacts/reshard-real-fastcheck-cutfirst-b256-k512-1.json`? |
+| foreach 候选，热缓存单次 | 6.2142 | 31.9488 | 5.1412× | foreach?`artifacts/reshard-real-fastcheck-foreach-b256-k512-1.json`? |
+| minimal/checkedbounds 候选首次执行 | 12.3241 | 31.7829 | 2.5789× | minimal?`artifacts/reshard-real-minimal-checkedbounds-b256-k512-1.json`? |
+| fastcheck 候选首次执行 | 17.1337 | 31.9645 | 1.8656× | fastcheck?`artifacts/reshard-real-fastcheck-b256-k512-1.json`? |
 
 正式版本两轮均改变 `5,477,213,689` 个元素，传输侧变化率约 `9.3134%`，载荷 `31,402.27 MiB`、62 个 chunk。稀疏率小不代表总时间同比缩短：还需要扫描完整参数、维护快照、处理索引、重分片和接收端写回。
 
@@ -79,12 +79,12 @@
 
 ## 正确性与资源限制
 
-- [CPU 测试](artifacts/installed5x-cpu1.log)：29 项通过。
-- [NPU diff](artifacts/installed5x-diff-npu1.log)：通过，多 dtype、导出缓冲复用、快照及位级差异语义。
-- [NPU 通用写回](artifacts/installed5x-generic-npu1.log)：通过，包含 NaN/越界拒绝、重复名称、chunk 顺序、signed zero 和 infinity。
-- [四 rank expert 测试](artifacts/installed5x-expert-npu1.log)：通过，包含 TP 映射、边界、重复索引、存储身份及错误前不写入。
+- CPU 测试?`artifacts/installed5x-cpu1.log`?：29 项通过。
+- NPU diff?`artifacts/installed5x-diff-npu1.log`?：通过，多 dtype、导出缓冲复用、快照及位级差异语义。
+- NPU 通用写回?`artifacts/installed5x-generic-npu1.log`?：通过，包含 NaN/越界拒绝、重复名称、chunk 顺序、signed zero 和 infinity。
+- 四 rank expert 测试?`artifacts/installed5x-expert-npu1.log`?：通过，包含 TP 映射、边界、重复索引、存储身份及错误前不写入。
 - 两轮正式 E2E 的 `bitwise_equal=true`，四个参数哈希完全相同，详见各轮 JSON。哈希检查在计时外。
-- 21 个核心文件与已测试源码的 SHA256 一致，记录见 [源码清单](artifacts/patch-5x-manifest.json)。核心 lint/format 检查通过。
+- 21 个核心文件与已测试源码的 SHA256 一致，记录见 源码清单?`artifacts/patch-5x-manifest.json`?。核心 lint/format 检查通过。
 
 源端 rank 0 的持久快照为 `16,173,787,836` 字节，约 15.06 GiB；正式两轮峰值分配分别约 39.50 GiB、39.22 GiB。模型总权重约 117.71 GB，主模型 HF 参数条目 7,343，MTP 不在本次重放范围内。该方案以额外显存和完整差异扫描换取较少传输，不能据此推断更小显存卡也可运行。
 

@@ -16,8 +16,9 @@ Neither vLLM nor vllm_ascend source files are modified.
 - `model_adaptation/`: independent DeepSeek V4 top32 model, export and training
   adapters. These are not required by the generic transport.
 - `benchmarks/`: recorded real-update replay and correctness tests.
-- `artifacts/`: original measurement JSON, exit statuses, test logs and schemas.
-  Historical experiments are evidence, not acceptance results for this commit.
+- Original measurements, exit statuses, test logs, schemas and update metadata
+  remain on the test host at `/mnt/share/w0848261/artifacts/`; generated artifacts
+  are excluded from Git. Report references to these files are host paths.
 
 The tested environment pins vllm_ascend v0.30.0 to
 `c09d3e20b9c45c80b34ae3781440d90904a44023` and vLLM to
@@ -32,7 +33,7 @@ documented in `model_adaptation/README.md`.
 The installed implementation passed 29 CPU tests and the diff, generic loader
 and four-rank expert NPU correctness tests. The recorded commands are in
 `benchmarks/five_x/run_installed5x_validation.sh`; their logs and exit statuses
-are included. Core formatting and lint checks passed.
+remain on the test host. Core formatting and lint checks passed.
 
 The first installed end-to-end run (`reshard-real-installed5x-1.json`) measured
 19.7652 s sparse versus 32.8477 s full HCCL, **1.6619x**, with all four rollout
@@ -68,7 +69,7 @@ checkout is `/mnt/share/w0848261/verl`; the contents of this directory map to
 Review destination files before copying; do not overwrite existing evidence.
 The uv-managed `.venv`, pinned framework checkouts, original model weights and
 `artifacts/real-update2/*.safetensors` are external inputs, not Git files.
-The saved update JSON records are included; tensor shards remain on the host.
+The saved update JSON records, schemas and tensor shards remain on the host.
 Use `uv pip install -e model_adaptation` in the recorded environment to register
 the independent model plugin if not already installed.
 
