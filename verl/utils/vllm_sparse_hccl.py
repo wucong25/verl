@@ -9,8 +9,20 @@ def register():
     )
 
     module = "verl.checkpoint_engine.sparse_hccl_engine"
-    WeightTransferEngineFactory.register_engine("sparse_hccl", module, "SparseHCCLWeightTransferEngine")
-    WeightTransferTrainerFactory.register_engine("sparse_hccl", module, "SparseHCCLTrainerWeightTransferEngine")
+    factories = (
+        (WeightTransferEngineFactory, "SparseHCCLWeightTransferEngine"),
+        (WeightTransferTrainerFactory, "SparseHCCLTrainerWeightTransferEngine"),
+    )
+    # The general plugin and explicit server/worker startup can both call us.
+    # Mark our lazy loaders so repeated registration does not replace another plugin.
+    for factory, _ in factories:
+        existing = factory._registry.get("sparse_hccl")
+        if existing is not None and not getattr(existing, "_verl_sparse_hccl", False):
+            raise ValueError("sparse_hccl is already registered by another weight transfer plugin")
+    for factory, class_name in factories:
+        if "sparse_hccl" not in factory._registry:
+            factory.register_engine("sparse_hccl", module, class_name)
+            factory._registry["sparse_hccl"]._verl_sparse_hccl = True
 
 
 class SparseHCCLWorkerExtension:

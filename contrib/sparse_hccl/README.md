@@ -9,6 +9,14 @@ This branch ports sparse weight synchronization to verl v0.9.0
 It registers the `vllm_sparse_hccl` checkpoint engine and vLLM plugin from verl.
 Neither vLLM nor vllm_ascend source files are modified.
 
+When `actor_rollout_ref.rollout.checkpoint_engine.backend=vllm_sparse_hccl`,
+the server selects a worker extension module that registers `sparse_hccl` in
+each worker before construction. This explicit path does not require plugin
+entry-point installation or a `VLLM_PLUGINS` allowlist change. All nodes must
+still import this branch's source; restart the job's workers after updating.
+The verl backend name is `vllm_sparse_hccl`; the vLLM backend is `sparse_hccl`.
+General-plugin registration remains available and is idempotent with this path.
+
 ## Code and dependencies
 
 - Core: batched bitwise delta detection, dtype-preserving gather, bounded HCCL

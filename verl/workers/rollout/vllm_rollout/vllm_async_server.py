@@ -1095,6 +1095,8 @@ class vLLMHttpServer:
 
     def _get_worker_extension_cls(self) -> str:
         """Return the fully-qualified colocate worker extension class name."""
+        if self.config.checkpoint_engine.backend == "vllm_sparse_hccl":
+            return "verl.workers.rollout.vllm_rollout.sparse_hccl_worker.SparseHCCLColocateWorkerExtension"
         return "verl.workers.rollout.vllm_rollout.utils.vLLMColocateWorkerExtension"
 
     def _get_cli_modules(self) -> list:
