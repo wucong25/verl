@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deepseek-top32-adapter"
+version = "0.1.0"
+dependencies = []
+
+[project.entry-points."vllm.general_plugins"]
+deepseek_top32 = "deepseek_top32:register"
+
+[tool.setuptools.packages.find]
+include = ["deepseek_top32*"]
+

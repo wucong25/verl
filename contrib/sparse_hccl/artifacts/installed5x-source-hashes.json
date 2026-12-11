@@ -1,0 +1,9 @@
+{
+  "verl/verl/checkpoint_engine/delta_sync/batched_diff.py": "38a779106280f355425ccf2a4294828f2b72766ced4440f8c4007897d739b243",
+  "verl/verl/checkpoint_engine/delta_sync/npu_delta.py": "9ef0a6ee4ee3cc3c3e55a40416a887d0fc332205f2eb371aff5f964e1ec2b388",
+  "verl/verl/checkpoint_engine/npu_index_order.py": "a793bcbb09b7771dc708d3a048dcd20c51a8733f2ab0844baf405403e8ec9216",
+  "verl/verl/checkpoint_engine/npu_checkpoint_patch.py": "381c21c26254aa6f7311c5d19f28e20387581ae48bc24fd8b0b4ec8244a64fa5",
+  "verl/verl/checkpoint_engine/sparse_hccl_engine.py": "1054f51a449c671bda2046e2077d481cf1d269c35b333d944b1806ec08da847a",
+  "model_adaptation/deepseek_top32/sparse.py": "1c83135b5c90e89968c2298e913be8420bf69523815b0ce59e92813b88d8b342",
+  "verl/tests/checkpoint_engine/test_batched_diff_on_cpu.py": "9134ce9a0137729e328317dac539013dea2d4aee0372f2c38a031d0504c5eb4a"
+}

@@ -112,3 +112,6 @@ verl = [
   "trainer/config/*/*.yaml",
   "experimental/*/config/*.yaml",
 ]
+
+[project.entry-points."vllm.general_plugins"]
+verl_sparse_hccl = "verl.utils.vllm_sparse_hccl:register"

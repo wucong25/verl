@@ -183,6 +183,8 @@ class BaseEngine:
     # on the node; backends whose memory profile makes that competition
     # dangerous override this to False (see MegatronEngine).
     delta_pin_snapshots: bool = True
+    # Opt-in device copies trade a full local-shard allocation for lower sync latency.
+    delta_snapshot_device: str = "cpu"
 
     def prime_delta_snapshots(self) -> None:
         """
@@ -200,7 +202,12 @@ class BaseEngine:
 
         self._delta_shard_snap = getattr(self, "_delta_shard_snap", {})
         gen, _ = self.get_per_tensor_param_shard()
-        prime_delta_snapshots(gen, self._delta_shard_snap, pin=is_cuda_available and self.delta_pin_snapshots)
+        prime_delta_snapshots(
+            gen,
+            self._delta_shard_snap,
+            pin=is_cuda_available and self.delta_pin_snapshots,
+            snapshot_device=self.delta_snapshot_device,
+        )
 
     def get_per_tensor_param_delta_shard(self, **kwargs) -> tuple[Generator, Optional[dict]]:
         """

@@ -1,0 +1,78 @@
+{
+  "scope": "PROFILER DIAGNOSTIC, not headline timing; native TP8 to TP4 complete export-transfer-apply replay of one real GSM8K AdamW update; optimizer outside timer; no PPO or Ray lifecycle; full receiver no IPC hop",
+  "initial_tokens": [
+    223,
+    23,
+    201,
+    3085,
+    344,
+    223,
+    20,
+    940
+  ],
+  "runs": [
+    {
+      "step": 0,
+      "update_source": "artifacts/real-update2",
+      "sparse_s": 18.69888687133789,
+      "diff_export_host_s": 5.1027421951293945,
+      "enqueue_backpressure_host_s": 8.59225434018299,
+      "full_s": 31.9025821685791,
+      "source_rank0_peak_npu_bytes": 42587409408,
+      "speedup": 1.706121994752541,
+      "sparse_metrics": {
+        "checkpoint_engine/changed_ratio": 0.09313445213258158,
+        "checkpoint_engine/changed_elems": 5477213689.0,
+        "checkpoint_engine/payload_mbytes": 31402.27094268799,
+        "checkpoint_engine/flushes": 62.0
+      },
+      "source_rank0_host_stages_nested_no_extra_sync": {
+        "gather_call_s": 2.281211349647492,
+        "gather_calls": 30,
+        "queue_flush_s": 11.170076669659466
+      },
+      "full_receiver_timings": [
+        {
+          "receive_apply_s": 31.894154409877956,
+          "receive_wait_host_s": 31.10203883377835
+        },
+        {
+          "receive_apply_s": 31.89416534965858,
+          "receive_wait_host_s": 31.07581254420802
+        },
+        {
+          "receive_apply_s": 31.892559700179845,
+          "receive_wait_host_s": 31.0820063916035
+        },
+        {
+          "receive_apply_s": 31.893599219620228,
+          "receive_wait_host_s": 31.099116618279368
+        }
+      ],
+      "hashes": [
+        "f4973ce89e14091803aaf98cf38d315b88d3b6a9761b6737b5863083b6a03a07",
+        "97c610b82ed7a38159ef9dfa4c0f55691d5ea100374767095398c28b62bf3a08",
+        "0b1cc888e9ccec4a7c9b1e2f9fa10965bfb0a498140e24a067fd5340471630a6",
+        "6ef698802cbec10d2b899445321943527f206231273945192dfd34527014db19"
+      ],
+      "bitwise_equal": true
+    }
+  ],
+  "topology": {
+    "source_ranks": 8,
+    "rollout_tp": 4,
+    "checkpoint_tensors": 7343,
+    "checkpoint_bytes": 117708726364,
+    "snapshot": "installed_device_full_copy",
+    "snapshot_bytes_on_source_rank0": 16173787836,
+    "source_rank0_peak_npu_bytes_at_ready": 34054515200,
+    "source_layout": "native TP8 shards; real GSM8K AdamW update replay; rollout TP4"
+  },
+  "configuration": {
+    "batch_gather": 256,
+    "bucket_mb": 512,
+    "profile_apply": false,
+    "source_export": "hf_delta_export",
+    "loader_chunk_mb": 512
+  }
+}

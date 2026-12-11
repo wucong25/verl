@@ -48,6 +48,20 @@ def shard_delta_indices(
     Positions are int64 indices into the *full flattened parameter* (offset + local index).
     Dtype-agnostic, bytewise (view-as-int), no arithmetic -- matches ``bytewise_diff_mask``.
     """
+    if (
+        local_new.device.type == "npu"
+        and local_snap.device == local_new.device
+        and local_new.dtype == local_snap.dtype
+        and local_new.dtype in (torch.bfloat16, torch.float16, torch.float32)
+        and local_new.ndim == local_snap.ndim == 1
+        and local_new.shape == local_snap.shape
+        and local_new.is_contiguous()
+        and local_snap.is_contiguous()
+        and local_new.numel() < 2**31
+    ):
+        from .npu_delta import shard_delta_indices as npu_shard_delta_indices
+
+        return npu_shard_delta_indices(local_new, local_snap, offset)
     es = local_new.element_size()
     int_dtype = _DTYPE_INT.get(es)
     if int_dtype is None:
@@ -131,10 +145,20 @@ def gather_slot_entries_to_rank0(
     idx_pad[:n] = idx_concat
     val_pad[:n] = val_concat
 
-    idx_list = [torch.zeros(max_n, dtype=idx_pad.dtype, device=dev) for _ in range(world)] if rank == 0 else None
-    val_list = [torch.zeros(max_n, dtype=val_concat.dtype, device=dev) for _ in range(world)] if rank == 0 else None
-    dist.gather(idx_pad, idx_list, dst=dst, group=group)
-    dist.gather(val_pad, val_list, dst=dst, group=group)
+    if dev.type == "npu":
+        # torch_npu.gather defaults to all-gather plus a Python object shape
+        # broadcast. Counts already establish the padded shape on every rank.
+        idx_all = torch.empty(world * max_n, dtype=idx_pad.dtype, device=dev)
+        val_all = torch.empty(world * max_n, dtype=val_pad.dtype, device=dev)
+        dist.all_gather_into_tensor(idx_all, idx_pad, group=group)
+        dist.all_gather_into_tensor(val_all, val_pad, group=group)
+        idx_list = idx_all.view(world, max_n).unbind(0) if rank == 0 else None
+        val_list = val_all.view(world, max_n).unbind(0) if rank == 0 else None
+    else:
+        idx_list = [torch.zeros(max_n, dtype=idx_pad.dtype, device=dev) for _ in range(world)] if rank == 0 else None
+        val_list = [torch.zeros(max_n, dtype=val_concat.dtype, device=dev) for _ in range(world)] if rank == 0 else None
+        dist.gather(idx_pad, idx_list, dst=dst, group=group)
+        dist.gather(val_pad, val_list, dst=dst, group=group)
     if rank != 0:
         return None
 

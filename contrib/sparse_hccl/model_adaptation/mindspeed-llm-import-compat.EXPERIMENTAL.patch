@@ -1,0 +1,56 @@
+diff --git a/tests/mindspeed_llm/core/optimizer/__init__.py b/tests/mindspeed_llm/core/optimizer/__init__.py
+index f696aa9..5f26edf 100644
+--- a/tests/mindspeed_llm/core/optimizer/__init__.py
++++ b/tests/mindspeed_llm/core/optimizer/__init__.py
+@@ -6,8 +6,7 @@ from logging import getLogger
+ from functools import wraps
+ from typing import Callable, Dict, List, Optional
+ import torch
+-from apex.optimizers import FusedAdam as Adam
+-from apex.optimizers import FusedSGD as SGD
++from megatron.core.optimizer import Adam, SGD
+ from megatron.training import get_args
+ from megatron.core import mpu
+ from megatron.core.utils import is_te_min_version, log_single_rank
+diff --git a/tests/mindspeed_llm/core/optimizer/distrib_optimizer.py b/tests/mindspeed_llm/core/optimizer/distrib_optimizer.py
+index a378fbb..8403996 100644
+--- a/tests/mindspeed_llm/core/optimizer/distrib_optimizer.py
++++ b/tests/mindspeed_llm/core/optimizer/distrib_optimizer.py
+@@ -5,7 +5,7 @@ import itertools
+ from functools import wraps
+ from typing import Callable, Dict, List, Optional
+ import torch.distributed
+-from apex.optimizers import FusedAdam as Adam
++from megatron.core.optimizer import Adam
+ 
+ from megatron.training import get_args
+ from megatron.core.distributed.param_and_grad_buffer import _ParamAndGradBuffer
+diff --git a/tests/mindspeed_llm/core/transformer/transformer_layer.py b/tests/mindspeed_llm/core/transformer/transformer_layer.py
+index d097944..6314165 100644
+--- a/tests/mindspeed_llm/core/transformer/transformer_layer.py
++++ b/tests/mindspeed_llm/core/transformer/transformer_layer.py
+@@ -327,6 +327,9 @@ class TransformerLayer(MegatronTransformerLayer):
+ 
+         def mlp_forward(hidden_states):
+             if isinstance(self.mlp, MoELayer):
++                if args.n_hash_layers >= 1:
++                    from mindspeed_llm.core.transformer.moe.moe_layer import moe_layer_forward
++                    return moe_layer_forward(self.mlp, hidden_states, padding_mask=padding_mask, input_ids=input_ids)
+                 return self.mlp(hidden_states, padding_mask=padding_mask)
+             if args.n_hash_layers >= 1:
+                 return self.mlp(hidden_states, input_ids)
+diff --git a/tests/mindspeed_llm/tasks/models/common/pai_megatron.py b/tests/mindspeed_llm/tasks/models/common/pai_megatron.py
+index 7e5ee53..64d13d6 100644
+--- a/tests/mindspeed_llm/tasks/models/common/pai_megatron.py
++++ b/tests/mindspeed_llm/tasks/models/common/pai_megatron.py
+@@ -17,9 +17,9 @@ from functools import partial
+ import torch
+ from megatron.training import get_args
+ from megatron.core.transformer.moe.moe_utils import switch_load_balancing_loss_func
+-from megatron.elastification.flextron_elasticity_hooks import topk_softmax_with_capacity
+ 
+ def pai_megatron_aux_loss(self, logits: torch.Tensor):
++    from megatron.elastification.flextron_elasticity_hooks import topk_softmax_with_capacity
+     probs, routing_map, tokens_per_expert = topk_softmax_with_capacity(
+         logits,
+         self.topk,

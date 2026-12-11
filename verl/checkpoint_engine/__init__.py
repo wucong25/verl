@@ -71,3 +71,7 @@ try:
     __all__ += ["DeltaShardedCheckpointEngine"]
 except ImportError:
     DeltaShardedCheckpointEngine = None
+
+from .vllm_weight_transfer import VLLMWeightTransferCheckpointEngine
+
+__all__ += ["VLLMWeightTransferCheckpointEngine"]

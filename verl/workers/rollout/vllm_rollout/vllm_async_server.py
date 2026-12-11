@@ -249,6 +249,19 @@ class vLLMHttpServer:
         # 1. setup vllm serve cli args
         engine_kwargs = self.config.get("engine_kwargs", {}).get(self._get_engine_kwargs_key(), {}) or {}
         engine_kwargs = {key: val for key, val in engine_kwargs.items() if val is not None}
+        if self.config.checkpoint_engine.backend == "vllm_sparse_hccl":
+            from verl.checkpoint_engine.vllm_weight_transfer import resolve_vllm_weight_transfer_backend
+            from verl.utils.vllm_sparse_hccl import register
+
+            register()
+            backend = resolve_vllm_weight_transfer_backend("vllm_sparse_hccl", engine_kwargs)
+            engine_kwargs["weight_transfer_config"] = {
+                **dict(engine_kwargs.get("weight_transfer_config") or {}),
+                "backend": backend,
+            }
+            if self.config.get("quantization") is not None:
+                raise ValueError("Sparse HCCL requires unquantized rollout weights")
+
         if self.config.get("limit_images", None):  # support for multi-image data
             engine_kwargs["limit_mm_per_prompt"] = {"image": self.config.get("limit_images")}
 
@@ -766,6 +779,30 @@ class vLLMHttpServer:
             priority=priority,
             kv_transfer_params=decode_kv_params,
         )
+
+    async def init_weight_transfer_engine(self, init_info: dict[str, Any]):
+        """Initialize vLLM's native weight transfer engine across all workers."""
+        from vllm.distributed.weight_transfer.base import WeightTransferInitRequest
+
+        return await self.engine.init_weight_transfer_engine(WeightTransferInitRequest(init_info=init_info))
+
+    async def shutdown_weight_transfer_engine(self):
+        """Release vLLM's native weight transfer engine resources."""
+        return await self.engine.collective_rpc("verl_shutdown_weight_transfer_engine")
+
+    async def start_weight_update(self):
+        """Begin a native weight update session."""
+        return await self.engine.start_weight_update()
+
+    async def update_weights(self, update_info: dict[str, Any] | list[dict[str, Any]]):
+        """Deliver one native weight update payload."""
+        from vllm.distributed.weight_transfer.base import WeightTransferUpdateRequest
+
+        return await self.engine.update_weights(WeightTransferUpdateRequest(update_info=update_info))
+
+    async def finish_weight_update(self, weight_version: str | None = None):
+        """Finalize the active native weight update session."""
+        return await self.engine.finish_weight_update(weight_version)
 
     async def wake_up(self, tags: list[str] | None = None):
         if self.node_rank != 0:

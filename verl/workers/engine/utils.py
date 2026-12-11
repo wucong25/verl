@@ -214,9 +214,22 @@ def _hf_entry_identity(name, spec, place, lidx, lval):
     """Identity profile: the param IS its own single slot (weight name == HF name)
     -- translate the shard-local delta to within-param coordinates. int32
     positions: the wire is int32 anyway and the engine asserts the range."""
-    from .spec import translate_flat_indices
+    from math import prod
 
-    gidx = (translate_flat_indices(lidx, place) if lidx.numel() else lidx).to(torch.int32)
+    from .spec import BlockPlacement, translate_flat_indices
+
+    if (
+        isinstance(place, BlockPlacement)
+        and not place.is_flat_contiguous
+        and lidx.device.type == "npu"
+        and lidx.is_contiguous()
+        and prod(spec.full_shape) < 2**31
+    ):
+        from verl.checkpoint_engine.delta_sync.npu_delta import translate_indices
+
+        gidx = translate_indices(lidx, place)
+    else:
+        gidx = (translate_flat_indices(lidx, place) if lidx.numel() else lidx).to(torch.int32)
     counts = torch.zeros(1, dtype=torch.int64)
     counts[0] = int(gidx.numel())
     return [(name, tuple(spec.full_shape))], str(lval.dtype).replace("torch.", ""), counts, gidx, lval
@@ -235,43 +248,55 @@ def hf_delta_export(gen, snaps: dict, entry_fn):
 
     from .spec import derive_dtensor_placement
 
-    for name, local, spec in gen:
-        local = local.detach().contiguous().view(-1)
-        snap = snaps.get(name)
-        assert snap is not None and snap.numel() == local.numel(), (
-            f"{name}: no seed snapshot for this shard; run the seed export first"
-        )
-        if spec.place is not None:
-            # explicit exporter override: the backend declared the whole triple
-            # (hybrid geometries are not derivable from DTensor facts alone).
-            place, contributes, pg = spec.place, spec.contributes, spec.gather_group
-        else:
-            place, contributes, pg = derive_dtensor_placement(spec)
+    def records():
+        for name, local, spec in gen:
+            local = local.detach().contiguous().view(-1)
+            snap = snaps.get(name)
+            assert snap is not None and snap.numel() == local.numel(), (
+                f"{name}: no seed snapshot for this shard; run the seed export first"
+            )
+            if spec.place is not None:
+                place, contributes, pg = spec.place, spec.contributes, spec.gather_group
+            else:
+                place, contributes, pg = derive_dtensor_placement(spec)
+            yield (name, spec, place, pg), local, snap, contributes
+
+    if is_npu_available:
+        from verl.checkpoint_engine.delta_sync.batched_diff import iter_batched_shard_deltas
+
+        for (name, spec, place, pg), lidx, lval in iter_batched_shard_deltas(records()):
+            yield (*entry_fn(name, spec, place, lidx, lval), pg)
+        return
+
+    for (name, spec, place, pg), local, snap, contributes in records():
         if contributes:
             base = snap.to(local.device, non_blocking=True)
             lidx, lval = shard_delta_indices(local, base, 0)
         else:
-            # replicated param owned by another rank; empty delta keeps lockstep.
             lidx = torch.empty(0, dtype=torch.int64, device=local.device)
             lval = torch.empty(0, dtype=local.dtype, device=local.device)
         snap.copy_(local, non_blocking=True)
         yield (*entry_fn(name, spec, place, lidx, lval), pg)
 
 
-def prime_delta_snapshots(gen, snaps: dict, pin: bool) -> None:
-    """Snapshot each rank's current shards to CPU as the steady diff base. Run
+def prime_delta_snapshots(gen, snaps: dict, pin: bool, snapshot_device: str = "cpu") -> None:
+    """Snapshot each rank's current shards as the steady diff base. Run
     right after the seed's full-weight sync: weights do not move during the
     sync, so the snapshots equal exactly what the rollout side received.
 
-    ``pin`` selects pinned vs pageable host memory and is the ENGINE's call
+    ``snapshot_device="device"`` opts into a full extra source-device copy.
+    Otherwise, ``pin`` selects pinned vs pageable host memory and is the ENGINE's call
     (``BaseEngine.delta_pin_snapshots``): pinning a whole shard set
     (cudaHostAlloc) competes with everything else that pins on the node and its
     failure surfaces as a CUDA out-of-memory; pageable costs a slower H2D on
     the diff read-back but cannot OOM the device."""
+    if snapshot_device not in ("cpu", "device"):
+        raise ValueError("snapshot_device must be cpu or device")
     for name, local, _spec in gen:
         local = local.detach().contiguous().view(-1)
+        target = torch.device("cpu") if snapshot_device == "cpu" else local.device
         snap = snaps.get(name)
-        if snap is None or snap.numel() != local.numel():
-            snap = torch.empty_like(local, device="cpu", pin_memory=pin)
+        if snap is None or snap.numel() != local.numel() or snap.dtype != local.dtype or snap.device != target:
+            snap = torch.empty_like(local, device=target, pin_memory=pin and target.type == "cpu")
             snaps[name] = snap
         snap.copy_(local, non_blocking=True)

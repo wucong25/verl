@@ -1,0 +1,31 @@
+{
+  "scope": "native TP8 to TP4 complete export-transfer-apply replay of one real GSM8K AdamW update; optimizer outside timer; no PPO or Ray lifecycle; full receiver no IPC hop",
+  "initial_tokens": [
+    223,
+    23,
+    201,
+    3085,
+    344,
+    223,
+    20,
+    940
+  ],
+  "runs": [],
+  "topology": {
+    "source_ranks": 8,
+    "rollout_tp": 4,
+    "checkpoint_tensors": 7343,
+    "checkpoint_bytes": 117708726364,
+    "snapshot": "experimental_npu_full_copy",
+    "snapshot_bytes_on_source_rank0": 16173787836,
+    "source_rank0_peak_npu_bytes_at_ready": 33517644288,
+    "source_layout": "native TP8 shards; real GSM8K AdamW update replay; rollout TP4"
+  },
+  "configuration": {
+    "batch_gather": 256,
+    "bucket_mb": 256,
+    "profile_apply": false,
+    "source_export": "hf_delta_export",
+    "loader_chunk_mb": 512
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "failure": "receiver OOM at torch.isnan(staged), requested4GiB with3.2GiB free; no valid E2E timing",
+  "cleanup_pids": [
+    1479097,
+    1479111,
+    1479112,
+    1479125,
+    1479126,
+    1479127,
+    1479128,
+    1481369,
+    1481510,
+    1481526,
+    1481612,
+    1481633,
+    1481747
+  ]
+}

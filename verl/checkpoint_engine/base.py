@@ -400,6 +400,35 @@ class CheckpointEngineManager:
         self.actor_wg = actor_wg
         self.replicas = replicas
 
+    async def _update_weights_vllm_native(self, global_steps: int | None = None):
+        """Send directly to vLLM workers, preserving the rollout baseline."""
+        server_handles = [replica.servers[0] for replica in self.replicas]
+        replica_world_sizes = [replica.world_size for replica in self.replicas]
+        if not server_handles:
+            return {}
+        await self.abort_replicas()
+        await self.release_kv_cache_replicas()
+        n = self.actor_wg.world_size
+        await asyncio.gather(
+            *self.actor_wg.execute_checkpoint_engine(
+                ["configure_targets"] * n,
+                server_handles=[server_handles] * n,
+                replica_world_sizes=[replica_world_sizes] * n,
+            )
+        )
+        results = await asyncio.gather(*self.actor_wg.update_weights(global_steps=global_steps, mode=self.backend))
+        await asyncio.gather(*self.actor_wg.execute_checkpoint_engine(["finalize"] * n))
+        await asyncio.gather(*[h.clear_kv_cache.remote() for h in server_handles])
+        if global_steps is not None:
+            await asyncio.gather(*[h.set_global_steps.remote(global_steps) for h in server_handles])
+        await self.resume_kv_cache_replicas()
+        await self.resume_generation_replicas()
+        metrics = {}
+        for result in results:
+            if isinstance(result, dict):
+                metrics.update(result)
+        return metrics
+
     def build_process_group(self, rollout: RayWorkerGroup):
         """Build process group for actor worker group and rollout replicas."""
         actor_wg = self.actor_wg
@@ -494,6 +523,9 @@ class CheckpointEngineManager:
         if self.backend == "naive":
             ray.get(self.actor_wg.update_weights(global_steps=global_steps, mode=self.backend))
             return {}
+
+        if getattr(self.backend_cls, "is_vllm_native", False):
+            return await self._update_weights_vllm_native(global_steps)
 
         # 1. abort and save all unfinished requests for partial rollout
         await self.abort_replicas()

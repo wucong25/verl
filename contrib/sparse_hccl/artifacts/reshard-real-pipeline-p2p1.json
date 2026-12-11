@@ -1,0 +1,144 @@
+{
+  "scope": "native TP8 to TP4 complete export-transfer-apply replay of one real GSM8K AdamW update; optimizer outside timer; no PPO or Ray lifecycle; full receiver no IPC hop",
+  "initial_tokens": [
+    223,
+    23,
+    201,
+    3085,
+    344,
+    223,
+    20,
+    940
+  ],
+  "runs": [
+    {
+      "step": 0,
+      "update_source": "artifacts/real-update2",
+      "sparse_s": 16.671627044677734,
+      "diff_export_host_s": 7.187160015106201,
+      "enqueue_backpressure_host_s": 6.202185624744743,
+      "full_s": 31.135284423828125,
+      "source_rank0_peak_npu_bytes": 38567848448,
+      "speedup": 1.8675612368480725,
+      "sparse_metrics": {
+        "checkpoint_engine/changed_ratio": 0.09313445213258158,
+        "checkpoint_engine/changed_elems": 5477213689.0,
+        "checkpoint_engine/payload_mbytes": 31402.27094268799,
+        "checkpoint_engine/flushes": 124.0
+      },
+      "source_rank0_host_stages_nested_no_extra_sync": {
+        "gather_call_s": 1.4432948897592723,
+        "gather_calls": 30,
+        "queue_flush_s": 7.994641010183841
+      },
+      "all_source_stages_nested_no_extra_sync": [
+        {
+          "rank": 0,
+          "sparse_s": 16.671627340372652,
+          "diff_host_s": 7.187159862369299,
+          "gather_call_s": 1.4432948897592723,
+          "gather_calls": 30,
+          "queue_flush_s": 7.994641010183841
+        },
+        {
+          "rank": 1,
+          "sparse_s": 15.169460520148277,
+          "diff_host_s": 6.9405963136814535,
+          "gather_call_s": 8.106734627857804,
+          "gather_calls": 30,
+          "queue_flush_s": 8.19464182201773
+        },
+        {
+          "rank": 2,
+          "sparse_s": 15.16928629996255,
+          "diff_host_s": 7.160431365016848,
+          "gather_call_s": 7.858355298638344,
+          "gather_calls": 30,
+          "queue_flush_s": 7.975364418700337
+        },
+        {
+          "rank": 3,
+          "sparse_s": 15.169495409820229,
+          "diff_host_s": 7.1352282534353435,
+          "gather_call_s": 7.896046529524028,
+          "gather_calls": 30,
+          "queue_flush_s": 7.999358571134508
+        },
+        {
+          "rank": 4,
+          "sparse_s": 15.169488289859146,
+          "diff_host_s": 6.993113114032894,
+          "gather_call_s": 8.053577929269522,
+          "gather_calls": 30,
+          "queue_flush_s": 8.141862220596522
+        },
+        {
+          "rank": 5,
+          "sparse_s": 15.169152880087495,
+          "diff_host_s": 7.059427172411233,
+          "gather_call_s": 7.970432690344751,
+          "gather_calls": 30,
+          "queue_flush_s": 8.076049610972404
+        },
+        {
+          "rank": 6,
+          "sparse_s": 15.169412610121071,
+          "diff_host_s": 6.9719589641317725,
+          "gather_call_s": 8.074123161379248,
+          "gather_calls": 30,
+          "queue_flush_s": 8.16407622070983
+        },
+        {
+          "rank": 7,
+          "sparse_s": 15.169252700172365,
+          "diff_host_s": 7.054056865628809,
+          "gather_call_s": 7.979706689249724,
+          "gather_calls": 30,
+          "queue_flush_s": 8.078579048626125
+        }
+      ],
+      "full_receiver_timings": [
+        {
+          "receive_apply_s": 31.126314380206168,
+          "receive_wait_host_s": 30.310139905195683
+        },
+        {
+          "receive_apply_s": 31.124707689974457,
+          "receive_wait_host_s": 30.29812685865909
+        },
+        {
+          "receive_apply_s": 31.126410949975252,
+          "receive_wait_host_s": 30.320812818594277
+        },
+        {
+          "receive_apply_s": 31.125805409625173,
+          "receive_wait_host_s": 30.30055254790932
+        }
+      ],
+      "hashes": [
+        "f4973ce89e14091803aaf98cf38d315b88d3b6a9761b6737b5863083b6a03a07",
+        "97c610b82ed7a38159ef9dfa4c0f55691d5ea100374767095398c28b62bf3a08",
+        "0b1cc888e9ccec4a7c9b1e2f9fa10965bfb0a498140e24a067fd5340471630a6",
+        "6ef698802cbec10d2b899445321943527f206231273945192dfd34527014db19"
+      ],
+      "bitwise_equal": true
+    }
+  ],
+  "topology": {
+    "source_ranks": 8,
+    "rollout_tp": 4,
+    "checkpoint_tensors": 7343,
+    "checkpoint_bytes": 117708726364,
+    "snapshot": "experimental_npu_full_copy",
+    "snapshot_bytes_on_source_rank0": 16173787836,
+    "source_rank0_peak_npu_bytes_at_ready": 33517644288,
+    "source_layout": "native TP8 shards; real GSM8K AdamW update replay; rollout TP4"
+  },
+  "configuration": {
+    "batch_gather": 256,
+    "bucket_mb": 256,
+    "profile_apply": false,
+    "source_export": "hf_delta_export",
+    "loader_chunk_mb": 512
+  }
+}
