@@ -1,5 +1,8 @@
 # Sparse HCCL migration snapshot
 
+See the [Chinese migration and performance report](REPORT.zh-CN.md) for measured
+results, bottleneck analysis, correctness checks and acceptance limitations.
+
 This branch ports sparse weight synchronization to verl v0.9.0
 (`483b8a009ba3a97563edee3a19887e4862b8094a`). The implementation lives in
 `verl/checkpoint_engine/` and integrates with the existing rollout worker.
@@ -37,6 +40,10 @@ parameter hashes matching bitwise. This first run after source changes may
 include cold compilation; cache timestamps alone cannot quantify that cost.
 The prior candidate's 5.4358x result does not establish a 5x result for the
 installed implementation. **The 5x objective is not yet accepted.**
+
+The completed second installed run measured 6.3642 s sparse versus 31.8995 s
+full HCCL, **5.0124x**, with all four hashes matching. This is one warm-cache
+result above the target, not evidence of stable or cold-start 5x performance.
 
 Measurements replay a saved real GSM8K AdamW update using
 `/mnt/share/deepseekv4_top32`: TP8 training shards on devices 0-7 to TP4 rollout

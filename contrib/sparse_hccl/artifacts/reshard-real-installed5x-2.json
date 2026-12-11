@@ -10,7 +10,54 @@
     20,
     940
   ],
-  "runs": [],
+  "runs": [
+    {
+      "step": 0,
+      "update_source": "artifacts/real-update2",
+      "sparse_s": 6.364156246185303,
+      "diff_export_host_s": 4.033401012420654,
+      "enqueue_backpressure_host_s": 0.17060955055058002,
+      "full_s": 31.899545669555664,
+      "source_rank0_peak_npu_bytes": 42114755584,
+      "speedup": 5.012376257838793,
+      "sparse_metrics": {
+        "checkpoint_engine/changed_ratio": 0.09313445213258158,
+        "checkpoint_engine/changed_elems": 5477213689.0,
+        "checkpoint_engine/payload_mbytes": 31402.27094268799,
+        "checkpoint_engine/flushes": 62.0
+      },
+      "source_rank0_host_stages_nested_no_extra_sync": {
+        "gather_call_s": 1.544266788288951,
+        "gather_calls": 30,
+        "queue_flush_s": 1.9785109995864332
+      },
+      "full_receiver_timings": [
+        {
+          "receive_apply_s": 31.890876929741353,
+          "receive_wait_host_s": 31.051891497336328
+        },
+        {
+          "receive_apply_s": 31.89071785984561,
+          "receive_wait_host_s": 31.037328688893467
+        },
+        {
+          "receive_apply_s": 31.891075359657407,
+          "receive_wait_host_s": 31.00670259259641
+        },
+        {
+          "receive_apply_s": 31.8911261302419,
+          "receive_wait_host_s": 31.053642474580556
+        }
+      ],
+      "hashes": [
+        "f4973ce89e14091803aaf98cf38d315b88d3b6a9761b6737b5863083b6a03a07",
+        "97c610b82ed7a38159ef9dfa4c0f55691d5ea100374767095398c28b62bf3a08",
+        "0b1cc888e9ccec4a7c9b1e2f9fa10965bfb0a498140e24a067fd5340471630a6",
+        "6ef698802cbec10d2b899445321943527f206231273945192dfd34527014db19"
+      ],
+      "bitwise_equal": true
+    }
+  ],
   "topology": {
     "source_ranks": 8,
     "rollout_tp": 4,
