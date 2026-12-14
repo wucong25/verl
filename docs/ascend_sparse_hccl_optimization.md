@@ -13,6 +13,7 @@ This change optimizes the verl-owned transport and expert update path. It does n
 - Convert supported Bridge expert mappings directly from sparse coordinates, batching up to 64 records or 16 MiB of sparse input. A fused NPU kernel maps gate/up/down coordinates and preserves raw value bits; unsupported mappings retain native export. NaN filtering matches the native probe.
 - Repack rank-major gathered payloads into parameter-major buffers with one tiled NPU kernel instead of per-parameter tensor concatenations.
 - Reuse the exchanged count matrix when partitioning payload rounds, avoiding repeated count collectives and host transfers.
+- Reuse parameter storage metadata within each receiver call and describe expert views in Python, avoiding repeated tensor-view dispatch. Nothing is cached across model sleep or parameter replacement.
 
 ## Configuration
 
@@ -80,3 +81,11 @@ Additional evidence under the same diagnostic directory: `verify6-103-export.jso
 The clean four-step perf6 run completed with exit 0, both oracles and profiling disabled, and no direct-path fallback reported on either node. Its `timing_s/update_weights` values were 10.146371, 9.958071, 6.606734 and 6.916970 seconds: **8.407037 seconds mean, 2.5252x faster than full HCCL**. This still misses the 5x target. All four updates, including the slower first two, are included in the mean; initial full seeding is excluded as in the baseline.
 
 The configuration matches the baseline described above. The trainer ran on 7.150.8.103 and the standalone rollout on 7.150.13.110; placement was reversed relative to perf4, so the change from perf4 should not be treated as an isolated component benchmark. Evidence: `perf6-summary.json`, `perf6-metrics.txt`, `perf6-{110,103}-collected.json`, `perf6-ray-{110,103}.tgz`, `perf6-ray-source.json`, `perf6-actor-env103.txt`, and `sparse-perf6.exit` under the diagnostic directory.
+
+## Receiver metadata validation
+
+The two-step verify7 run exercised the new metadata descriptors with both native oracles enabled and exited 0. All 16 trainer ranks passed 90,780 export comparisons covering 589,867,533 sparse elements. All 16 receiver processes passed 464 native-loader batches covering 544,800 patch applications, with no fallback or mismatch. Each receiver completed 29 batches and 34,050 patch applications. Oracle mode still applies patches through the descriptor path; tensor views are created separately for full-view bitwise comparison.
+
+The packaged metadata and routing checks passed on Ascend against the identical production file: 160 metadata layouts and six routing cases covering legacy/modular experts, TP1/3/4, remapped expert IDs, guarded storage and unsupported paths. A separate component comparison also verified complete BF16 storage equality before and after the change. These checks do not establish end-to-end speedup; perf6 above predates this receiver change.
+
+Evidence under the diagnostic directory: `verify7-103-export.json`, `verify7-110-collected.json`, `verify7-metrics.txt`, `verify7-ray-{110,103}.tgz`, `verify7-ray-source.json`, `verify7-actor-env103.txt`, `v12-review-tests.log` and `test-receiver-scale-v12.log`. The two verify7 update timings include expensive oracles and must not be used as performance measurements.

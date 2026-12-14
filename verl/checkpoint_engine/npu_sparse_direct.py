@@ -218,6 +218,59 @@ def apply_entries(entries):
 _PATTERN = re.compile(r"^(.*\.experts)\.(\d+)\.(gate_proj|up_proj|down_proj)\.weight$")
 
 
+class _ExpertStorage:
+    """Per-call metadata for one parameter; never retained across model sleep."""
+
+    def __init__(self, param):
+        self.tensor = param.detach()
+        self.shape = self.tensor.shape
+        self.strides = self.tensor.stride()
+        self.offset = self.tensor.storage_offset()
+        self.storage = self.tensor.untyped_storage()
+        self.pointer = self.storage.data_ptr()
+        self.dtype = self.tensor.dtype
+        self.device = self.tensor.device
+        self.element_bytes = self.tensor.element_size()
+
+
+class _ExpertView:
+    """Describe param[local].T without dispatching tensor view operators."""
+
+    __slots__ = ("base", "shape", "dtype", "device", "ndim", "offset", "strides")
+
+    def __init__(self, base, local):
+        if len(base.shape) != 3 or not 0 <= local < base.shape[0]:
+            raise ValueError("Invalid expert storage layout")
+        self.base = base
+        self.shape = (base.shape[2], base.shape[1])
+        self.strides = (base.strides[2], base.strides[1])
+        self.offset = base.offset + local * base.strides[0]
+        self.dtype = base.dtype
+        self.device = base.device
+        self.ndim = 2
+
+    def stride(self):
+        return self.strides
+
+    def storage_offset(self):
+        return self.offset
+
+    def element_size(self):
+        return self.base.element_bytes
+
+    def data_ptr(self):
+        return self.base.pointer + self.offset * self.base.element_bytes
+
+    def untyped_storage(self):
+        return self.base.storage
+
+    def as_strided(self, *args, **kwargs):
+        return self.base.tensor.as_strided(*args, **kwargs)
+
+    def as_tensor(self):
+        return self.base.tensor.as_strided(self.shape, self.strides, storage_offset=self.offset)
+
+
 @torch.no_grad()
 def apply_expert_patches(model, patches):
     """Return unsupported patches for the native loader; no external monkey patch."""
@@ -226,6 +279,7 @@ def apply_expert_patches(model, patches):
     modules = dict(model.named_modules())
     entries, pending = [], []
     validated_layers = set()
+    storage_cache = {}
     for p in patches:
         match = _PATTERN.match(p.name)
         if not match or p.indices is None or p.indices.numel() >= p.shape[0] * p.shape[1] // 2:
@@ -250,7 +304,10 @@ def apply_expert_patches(model, patches):
         rank, tp = layer.moe_config.tp_rank, layer.moe_config.tp_size
         down = projection == "down_proj"
         param = layer.w2_weight if down else layer.w13_weight
-        destination = param.data[local].transpose(0, 1)
+        key = id(param)
+        if key not in storage_cache:
+            storage_cache[key] = _ExpertStorage(param)
+        destination = _ExpertView(storage_cache[key], local)
         dim = 1 if down else 0
         width = p.shape[dim] // tp
         if p.shape[dim] % tp:
@@ -263,7 +320,8 @@ def apply_expert_patches(model, patches):
     import os
 
     verify = os.environ.get("VERL_SPARSE_VERIFY_NATIVE") == "1"
-    before = [entry[1].clone() for entry in entries] if verify else []
+    oracle_views = [entry[1].as_tensor() for entry in entries] if verify else []
+    before = [view.clone() for view in oracle_views]
     if not apply_entries(entries):
         print(f"SPARSE_DIRECT_FALLBACK patches={len(entries)}", flush=True)
         return patches
@@ -274,13 +332,13 @@ def apply_expert_patches(model, patches):
 
         from .sparse_hccl_engine import checkpoint_loader_views
 
-        expected = [entry[1].clone() for entry in entries]
-        for entry, saved in zip(entries, before, strict=True):
-            entry[1].copy_(saved)
+        expected = [view.clone() for view in oracle_views]
+        for view, saved in zip(oracle_views, before, strict=True):
+            view.copy_(saved)
         with checkpoint_loader_views(model):
             native_load(model, [entry[0] for entry in entries], validate_unique_indices=True)
-        for entry, target in zip(entries, expected, strict=True):
-            if not torch.equal(entry[1].contiguous().view(torch.int16), target.contiguous().view(torch.int16)):
+        for entry, view, target in zip(entries, oracle_views, expected, strict=True):
+            if not torch.equal(view.contiguous().view(torch.int16), target.contiguous().view(torch.int16)):
                 raise AssertionError(f"Direct sparse/native weight mismatch: {entry[0].name}")
         print(f"SPARSE_NATIVE_BITWISE_OK patches={len(entries)}", flush=True)
     if entries:

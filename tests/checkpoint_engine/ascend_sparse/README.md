@@ -13,6 +13,8 @@ python "$T/check_expert_coordinates.py"
 python "$T/check_expert_nan_tiles.py"
 python "$T/check_expert_batch_integration.py"
 python "$T/check_sparse_repack.py"
+python "$T/check_expert_metadata.py"
+python "$T/check_expert_routing.py"
 torchrun --nnodes=1 --nproc_per_node=4 \
   --master_addr=127.0.0.1 --master_port=29587 "$T/check_sparse_gather.py"
 ```
@@ -27,6 +29,10 @@ torchrun --nnodes=1 --nproc_per_node=4 \
 - Repack checks compare rank and parameter ordering with direct tensor slicing.
 - HCCL checks compare gathered results with independently constructed CPU
   payloads, with and without forced payload partitioning.
+- Receiver metadata checks compare expert views, strides, offsets and storage
+  pointers, including noncontiguous parameters and invalid expert IDs.
+- Receiver routing checks compare complete guarded storage against CPU writes
+  for legacy and modular experts, TP1/3/4, expert remapping and unsupported paths.
 
 These are correctness checks and component timings, not evidence of end-to-end
 training speed. For actual training verification, enable both
