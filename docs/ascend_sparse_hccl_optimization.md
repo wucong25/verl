@@ -96,4 +96,10 @@ The two-step verify8 run enabled both oracles and exited 0. All 16 trainer ranks
 
 The packaged send check passed on Ascend: queued source-buffer reuse, strided views, BF16/FP16/FP32, integer index conversion, NaN/Inf/negative zero, empty patches, failure propagation and direct transport ordering. Ruff lint and formatting checks passed. Both external-code manifests matched their predecessors, confirming vLLM and installed vLLM-Ascend were unchanged.
 
-Evidence: `verify8-110-export.json`, `verify8-103-collected.json`, `verify8-ray-{110,103}.tgz`, `verify8-ray-source.json`, `verify8-actor-env110.txt`, `v13-review-tests.log` and `external-code-v13-{110,103}.json` under the diagnostic directory. The 62.21/65.02-second update timings include both expensive oracles and are not performance results. The latest clean measurement remains perf6, which predates the receiver metadata and single-pack sender changes.
+Evidence: `verify8-110-export.json`, `verify8-103-collected.json`, `verify8-ray-{110,103}.tgz`, `verify8-ray-source.json`, `verify8-actor-env110.txt`, `v13-review-tests.log` and `external-code-v13-{110,103}.json` under the diagnostic directory. The 62.21/65.02-second update timings include both expensive oracles and are not performance results. The subsequent clean performance measurement is reported below.
+
+## Receiver metadata and single-pack sender performance
+
+The subsequent clean perf8 run of commit e20bc472 completed four updates and exited 0, with both oracles and profiling disabled. Its update timings were 7.149874, 10.915922, 6.344343 and 5.806376 seconds: **7.554129 seconds mean, 2.8103x faster than full HCCL**. This still misses the 5x target. All four updates are included; initial full seeding is excluded. No fallback, traceback or EngineDeadError was observed.
+
+The trainer ran on 7.150.8.103 and standalone rollout on 7.150.13.110, matching perf6 placement. The actual trainer environment and both Ray nodes were checked for optimized source paths and disabled oracles. Evidence under the diagnostic directory: `perf8-summary.json`, `perf8-metrics.txt`, `perf8-{110,103}-collected.json`, `perf8-ray-{110,103}.tgz`, `perf8-ray-source.json`, `perf8-actor-env103.txt` and `sparse-perf8.exit`.
