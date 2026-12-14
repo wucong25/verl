@@ -2,7 +2,9 @@
 
 This change optimizes the verl-owned transport and expert update path. It does not modify vLLM or vLLM-Ascend source files. AI assistance was used to implement and validate it.
 
-Latest clean four-update result (perf15): **5.742451 seconds mean**, compared with the recorded full-HCCL mean of 21.229698 seconds (**3.6970x**). The 5x target remains unmet. Trainer/rollout node roles were reversed relative to that full baseline; a matched-placement repeat with the current code is required before treating this ratio as a controlled comparison.
+**The 5x target remains unmet.** Submitted production code is V19. Its best clean four-update result (perf15) is **5.742451 seconds mean**, with trainers on 7.150.8.103. The current-code full baseline (full-baseline3) is **20.730085 seconds**, with trainers on 7.150.13.110; these opposite placements do not form a controlled speedup comparison. The same-placement V19 run (perf19, `batch_gather=2048`) averaged **6.343683 seconds**, an arithmetic ratio of **3.2678x**, subject to the run qualifications recorded below.
+
+Experimental V26 changes the final native write to BF16 `index_put_`; V28b and V29 replace Python tuple tile schedules with NumPy arrays. These candidates are not in submitted production code. V26+V28b passed the two-step verify17 double oracle. V29 passed standalone hardware and full-storage component comparisons; combined V26+V28b+V29 training validation is in progress as verify18. Component results do not establish training speedup or removal of the receiver GC spike. The detailed sections below preserve earlier measurements and their limitations.
 
 ## Implementation
 
