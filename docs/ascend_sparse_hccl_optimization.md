@@ -2,7 +2,7 @@
 
 This change optimizes the verl-owned transport and expert update path. It does not modify vLLM or vLLM-Ascend source files. AI assistance was used to implement and validate it.
 
-Latest clean four-update result (perf12): **6.716064 seconds mean**, compared with the recorded full-HCCL mean of 21.229698 seconds (**3.1610x**). The 5x target remains unmet. Trainer/rollout node roles were reversed relative to that full baseline; a matched-placement repeat is required before treating this ratio as a controlled comparison.
+Latest clean four-update result (perf15): **5.742451 seconds mean**, compared with the recorded full-HCCL mean of 21.229698 seconds (**3.6970x**). The 5x target remains unmet. Trainer/rollout node roles were reversed relative to that full baseline; a matched-placement repeat with the current code is required before treating this ratio as a controlled comparison.
 
 ## Implementation
 
@@ -17,7 +17,7 @@ Latest clean four-update result (perf12): **6.716064 seconds mean**, compared wi
 - Reuse the exchanged count matrix when partitioning payload rounds, avoiding repeated count collectives and host transfers.
 - Reuse parameter storage metadata within each receiver call and describe expert views in Python, avoiding repeated tensor-view dispatch. Nothing is cached across model sleep or parameter replacement.
 - Skip the explicit full Python garbage collection during NPU shard export model reload; automatic collection and the existing offload collection remain enabled.
-- Use int32 receiver address arithmetic and packed indices when storage, strides and logical boundaries fit; retain int64 otherwise. This passed actual training correctness checks, but its clean training performance measurement is still pending.
+- Use int32 receiver address arithmetic and packed indices when storage, strides and logical boundaries fit; retain int64 otherwise. This passed actual training correctness checks and the four-update perf15 measurement below.
 
 ## Configuration
 
@@ -28,7 +28,7 @@ source /usr/local/Ascend/ascend-toolkit/set_env.sh
 source /usr/local/Ascend/nnal/atb/set_env.sh
 ```
 
-Use the existing vllm_sparse_hccl backend with the best measured configuration (perf12):
+Use the existing vllm_sparse_hccl backend with the best measured configuration (perf15, also used in perf12):
 
 ```text
 +actor_rollout_ref.rollout.checkpoint_engine.engine_kwargs.vllm_sparse_hccl.snapshot_device=device
@@ -160,7 +160,7 @@ The receiver now uses int32 address arithmetic and packed indices only when back
 
 Hardware checks passed existing grouped-layout and expert-routing tests, ten independent CPU full-storage comparisons, a backing storage above 2**31 elements, and a large logical boundary with small storage. Cases include transposed destinations, multiple tiles, empty and mixed TP lanes, infinities and negative zero. A 768-patch component test decreased from roughly 0.252 seconds to 0.146 seconds; this is a component result, not an end-to-end speedup claim.
 
-The two-step verify12 training run enabled both oracles and exited 0. All 16 trainers compared 91,082 entries covering 579,082,232 sparse elements. All 16 receivers passed 464 batches and 546,640 patch applications, each completing 29 batches and 34,165 applications. No mismatch or fallback was recorded. One DataLoader child-killed record appeared at shutdown; no EngineDeadError was found in either archive. Oracle-enabled timings are not performance results. A clean performance measurement is still pending, and the 5x goal remains unmet.
+The two-step verify12 training run enabled both oracles and exited 0. All 16 trainers compared 91,082 entries covering 579,082,232 sparse elements. All 16 receivers passed 464 batches and 546,640 patch applications, each completing 29 batches and 34,165 applications. No mismatch or fallback was recorded. One DataLoader child-killed record appeared at shutdown; no EngineDeadError was found in either archive. Oracle-enabled timings are not performance results. The subsequent clean perf15 measurement is recorded below; the 5x goal remains unmet.
 
 Evidence under the diagnostic directory: `profile16-{103,110}-receiver-stages.json`, `profile16-ray-{110,103}.tgz`, `v19-final-hardware-test.log`, `v19-boundary-hardware-test.log`, `v19-installed-manifest.json`, `external-code-v19-{110,103}.json`, `verify12-summary.json`, `verify12-103-export.json`, `verify12-110-collected.json`, `verify12-actor-env103.json`, `verify12-ray-source.json`, and both `verify12-ray-{110,103}.tgz` archives. Both external-code manifests match their predecessors, and both Ray archives were saved before resetting the runtime.
 
@@ -169,3 +169,9 @@ The packaged `check_scatter_address_width.py` also passed against the installed 
 The first clean performance attempt after this change, perf13, is invalid: it exited 1 during model initialization and recorded zero update metrics. An external GLM-4.7 VLLM job occupied 55,026 MiB (about 53.7 GiB) on 7.150.8.103; a 3.38 GiB trainer allocation failed with only 1.72 GiB free. Both Ray logs were archived before resetting the runtime. The identified service process tree was cleared under the user's authorization, using container membership and process start-time guards. Evidence: `perf13-invalid.json`, `perf13-terminal-npu103.txt`, `perf13-occupier-cleanup.json`, and `perf13-ray-{110,103}.tgz`. This failure does not measure sparse synchronization performance.
 
 The perf14 retry also exited 1 before any update metrics, during model initialization: HCCL Scatter/Broadcast reported an AICPU `RunAicpuKfcResInitV2` failure (507018). An external GLM-4.7 service started on 7.150.13.110 after preflight and occupied all 16 NPUs. This concurrent occupancy was confirmed, but its causal role in the AICPU error has not been established. Both Ray archives and the 110 runtime plog were saved before reset; the identified external service tree was cleared with process identity guards. Evidence: `perf14-invalid.json`, `perf14-terminal-npu{110,103}.txt`, `perf14-occupier-cleanup.json`, `perf14-ray-{110,103}.tgz`, and `perf14-plog-110.tgz`. This attempt supplies no sparse performance result.
+
+The clean perf15 retry completed all four updates and exited 0 with production commit 584caa2b: **5.645750, 7.765106, 4.978515 and 4.580434 seconds**, averaging **5.742451 seconds**. This is about 14.5% below perf12's mean with the same configuration and trainer/rollout placement. These single runs use different training updates and do not establish statistical significance. The historical full-baseline ratio is **3.6970x**, with the reversed-placement caveat above; 5x remains unmet.
+
+Both Ray nodes passed source checks, and all 16 actual trainer processes on 7.150.8.103 loaded opt-src with oracle/profiling flags absent. Both collectors recorded no fallback or mismatch. Both Ray archives were saved and parsed before runtime reset. The archives contain one DataLoader child-killed record at shutdown, no EngineDeadError, and one training-side reduce_scatter input/output-size warning. The same kind of reduce_scatter warning appears in perf12 and verify12 (with different element counts); this is not proof that the warning is harmless, nor a new failure of sparse scatter. The separate verify12 double-oracle result covers weight synchronization correctness, not every training operator.
+
+Evidence: `perf15-summary.json`, `perf15-metrics.txt`, `perf15-{110,103}-collected.json`, `perf15-actor-env103.json`, `perf15-ray-source.json`, `sparse-perf15.exit`, and `perf15-ray-{110,103}.tgz`.
