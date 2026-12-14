@@ -116,3 +116,11 @@ The two-step verify9 training run enabled both native oracles and exited 0. All 
 Evidence under the diagnostic directory: `profile13-hotspots.txt`, `profile13-{sender,receiver}-profile.json`, `verify9-103-export.json`, `verify9-110-collected.json`, `verify9-ray-{110,103}.tgz`, `verify9-ray-source.json`, `verify9-actor-env103.txt` and `external-code-v14-{110,103}.json`. Both external-code manifests match their predecessors. The latest clean performance result above predates this GC change; no new speedup is claimed here.
 
 The packaged `check_model_load_gc.py` passed 30 real NPU load cases against the production package, covering BF16/FP16/FP32, first restoration and repeated loads, gradients, frozen parameters, default collection and explicit deferral. It also checks that device allocator cleanup is retained. Evidence: `v14-review-tests.log`.
+
+## Sparse export GC performance
+
+The clean perf9 run of commit ad80f555 completed four updates and exited 0 with both oracles and profiling disabled. Its update timings were 6.739692, 10.745980, 6.058459 and 5.426638 seconds: **7.242692 seconds mean, 2.9312x faster than full HCCL**. This remains above the 5x target of 4.245940 seconds. All four updates are included; initial full seeding is excluded. No fallback, traceback or EngineDeadError was observed.
+
+Placement and configuration match perf8. The observed mean decreased from 7.554129 to 7.242692 seconds (about 4.1%); these single runs do not establish statistical significance. The preceding sampled GC hotspot did not translate into a comparably large end-to-end improvement. Further optimization requires fresh stage evidence.
+
+Evidence under the diagnostic directory: `perf9-summary.json`, `perf9-metrics.txt`, `perf9-{110,103}-collected.json`, `perf9-ray-{110,103}.tgz`, `perf9-ray-source.json`, `perf9-actor-env103.json` and `sparse-perf9.exit`. Both Ray archives were saved before resetting the runtime.
