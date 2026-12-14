@@ -7,7 +7,7 @@ This change optimizes the verl-owned transport and expert update path. It does n
 - Pack sparse expert coordinates into storage-relative indices and group native int16 writes by backing storage, preserving BF16 bits and transposed expert views.
 - Validate bounds, NaNs and index uniqueness before writes. Unsupported layouts use the native checkpoint loader. The direct path supports unquantized ND BF16 experts; fused MC2, dynamic EPLB and NZ layouts are not supported.
 - Batch index-order checks, use shifts for power-of-two widths, and transfer validation status to CPU once per batch.
-- Clone asynchronous send buffers before recording their readiness event so exporter buffer reuse cannot corrupt an in-flight chunk.
+- Pack asynchronous send payloads into owned contiguous buffers before recording their readiness event so exporter buffer reuse cannot corrupt an in-flight chunk. This removes the intermediate per-patch clones while retaining bounded queuing and send-error propagation.
 - Capture the NPU device and stream explicitly for full HCCL broadcast threads.
 - Apply the existing verl compatibility hook to modular RoutedExperts as well as legacy FusedMoE.
 - Convert supported Bridge expert mappings directly from sparse coordinates, batching up to 64 records or 16 MiB of sparse input. A fused NPU kernel maps gate/up/down coordinates and preserves raw value bits; unsupported mappings retain native export. NaN filtering matches the native probe.
@@ -89,3 +89,11 @@ The two-step verify7 run exercised the new metadata descriptors with both native
 The packaged metadata and routing checks passed on Ascend against the identical production file: 160 metadata layouts and six routing cases covering legacy/modular experts, TP1/3/4, remapped expert IDs, guarded storage and unsupported paths. A separate component comparison also verified complete BF16 storage equality before and after the change. These checks do not establish end-to-end speedup; perf6 above predates this receiver change.
 
 Evidence under the diagnostic directory: `verify7-103-export.json`, `verify7-110-collected.json`, `verify7-metrics.txt`, `verify7-ray-{110,103}.tgz`, `verify7-ray-source.json`, `verify7-actor-env103.txt`, `v12-review-tests.log` and `test-receiver-scale-v12.log`. The two verify7 update timings include expensive oracles and must not be used as performance measurements.
+
+## Single-pack sender validation
+
+The two-step verify8 run enabled both oracles and exited 0. All 16 trainer ranks passed 90,783 export comparisons covering 514,710,653 sparse elements. All 16 receiver processes passed 400 native-loader batches covering 544,864 patch applications, with no fallback or mismatch. Each receiver completed 25 batches and 34,054 patch applications. After final metrics, the driver reported a DataLoader child killed by signal; this shutdown exception is retained in the log. No EngineDeadError was observed.
+
+The packaged send check passed on Ascend: queued source-buffer reuse, strided views, BF16/FP16/FP32, integer index conversion, NaN/Inf/negative zero, empty patches, failure propagation and direct transport ordering. Ruff lint and formatting checks passed. Both external-code manifests matched their predecessors, confirming vLLM and installed vLLM-Ascend were unchanged.
+
+Evidence: `verify8-110-export.json`, `verify8-103-collected.json`, `verify8-ray-{110,103}.tgz`, `verify8-ray-source.json`, `verify8-actor-env110.txt`, `v13-review-tests.log` and `external-code-v13-{110,103}.json` under the diagnostic directory. The 62.21/65.02-second update timings include both expensive oracles and are not performance results. The latest clean measurement remains perf6, which predates the receiver metadata and single-pack sender changes.

@@ -33,6 +33,8 @@ torchrun --nnodes=1 --nproc_per_node=4 \
   pointers, including noncontiguous parameters and invalid expert IDs.
 - Receiver routing checks compare complete guarded storage against CPU writes
   for legacy and modular experts, TP1/3/4, expert remapping and unsupported paths.
+- Send ownership checks cover queued source reuse, strided views, mixed payload
+  dtypes, NaN/Inf/negative zero, empty patches, error propagation and transport order.
 
 These are correctness checks and component timings, not evidence of end-to-end
 training speed. For actual training verification, enable both

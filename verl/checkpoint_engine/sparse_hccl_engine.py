@@ -301,17 +301,11 @@ class SparseHCCLTrainerWeightTransferEngine(SparseNCCLTrainerWeightTransferEngin
             raise self._send_error
         if len(self._pending_sends) >= self._send_depth:
             self._pending_sends.popleft().result()
-        # Exporters may reuse source storage after this method returns. Own
-        # the chunk before recording readiness, including views into seed data.
-        retained = [
-            SparseWeightPatch(
-                name=patch.name,
-                indices=patch.indices.clone(),
-                values=patch.values.clone(),
-                full_shape=patch.full_shape,
-            )
-            for patch in patches
-        ]
+        # Packing copies each payload once into an owned contiguous buffer.
+        # Exporters can reuse their source storage after readiness is recorded.
+        packed = self._pack_chunk(patches)
+        if packed is None:
+            return
         ready = torch.npu.Event()
         ready.record(torch.npu.current_stream(self.model_update_group.device))
 
@@ -322,20 +316,19 @@ class SparseHCCLTrainerWeightTransferEngine(SparseNCCLTrainerWeightTransferEngin
                 torch.npu.set_device(self.model_update_group.device)
                 with torch.npu.stream(self._send_stream):
                     self._send_stream.wait_event(ready)
-                    self._broadcast_chunk_sync(retained)
+                    self._broadcast_packed_chunk(*packed)
             except BaseException as exc:
                 self._send_error = exc
                 raise
 
         self._pending_sends.append(pool.submit(send))
 
-    def _broadcast_chunk_sync(self, patches: list[SparseWeightPatch]) -> None:
+    def _pack_chunk(self, patches: list[SparseWeightPatch]):
         assert self.model_update_group is not None
-        device = self.model_update_group.device
         patches = [patch for patch in patches if patch.indices.numel()]
         if not patches:
-            return
-        with torch.accelerator.device_index(device.index):
+            return None
+        with torch.accelerator.device_index(self.model_update_group.device.index):
             update_info = SparseHCCLWeightTransferUpdateInfo(
                 names=[patch.name for patch in patches],
                 dtype_names=[str(patch.values.dtype).split(".")[-1] for patch in patches],
@@ -343,7 +336,24 @@ class SparseHCCLTrainerWeightTransferEngine(SparseNCCLTrainerWeightTransferEngin
                 num_updates_list=[patch.indices.numel() for patch in patches],
                 packed=True,
             )
+            indices = torch.cat([patch.indices.to(torch.int32) for patch in patches])
+            values = {
+                dtype_name: torch.cat(
+                    [patch.values for patch in patches if str(patch.values.dtype).split(".")[-1] == dtype_name]
+                )
+                for dtype_name in sorted(set(update_info.dtype_names))
+            }
+        return update_info, indices, values
 
+    def _broadcast_chunk_sync(self, patches: list[SparseWeightPatch]) -> None:
+        packed = self._pack_chunk(patches)
+        if packed is not None:
+            self._broadcast_packed_chunk(*packed)
+
+    def _broadcast_packed_chunk(self, update_info, indices, values) -> None:
+        assert self.model_update_group is not None
+        device = self.model_update_group.device
+        with torch.accelerator.device_index(device.index):
             # update_weights (workers receive) must run concurrently with the
             # trainer-side broadcasts — both rendezvous inside the same HCCL calls.
             executor = ThreadPoolExecutor(max_workers=1)
@@ -354,13 +364,6 @@ class SparseHCCLTrainerWeightTransferEngine(SparseNCCLTrainerWeightTransferEngin
                 if future.done():
                     future.result()
                 stream = torch.npu.current_stream(device)
-                indices = torch.cat([patch.indices.to(torch.int32) for patch in patches])
-                values = {
-                    dtype_name: torch.cat(
-                        [patch.values for patch in patches if str(patch.values.dtype).split(".")[-1] == dtype_name]
-                    )
-                    for dtype_name in sorted(set(update_info.dtype_names))
-                }
                 self.model_update_group.broadcast(indices, src=0, stream=stream)
                 for buffer in values.values():
                     self.model_update_group.broadcast(buffer, src=0, stream=stream)
