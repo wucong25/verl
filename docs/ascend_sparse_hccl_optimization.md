@@ -35,7 +35,7 @@ Device snapshots and queued clones consume additional HBM. Keep the queue bounde
 
 ## Measured result
 
-The table below measures the initial receiver optimization in commit c4bfb8dc. It does **not** measure the subsequent batched export, repack and count-reuse changes. Their clean four-step training measurement (perf6) is still running at submission time; component timings must not be interpreted as training speedup.
+The table below measures the initial receiver optimization in commit c4bfb8dc. The subsequent batched export, repack and count-reuse changes in commit 760b4f17 were measured separately in perf6; see the result below. Component timings must not be interpreted as training speedup.
 
 Two nodes with 16 logical Ascend devices each; Qwen3-30B-A3B; MindSpeed TP4/PP2/EP2/ETP4; standalone rollout TP4 on the second node; GSM8K, batch 16, n=2, prompt 512, response 256, learning rate 1e-6. Base verl revision e1b0aabeecad52be3f9d289e7619ccd3752dfa93. Requested image derived from container 2b8f03b81e77, image digest df5c2b37de5fe6fdc028a23d5819b5d0cd4b3e3f9491d111552001d7ffc3b95e. vLLM revision ced6857afa0ea7b2e3f0846a62e1394e90f15607; installed vLLM-Ascend revision c05c5d17991e5d722fec852a922d81303f704fe9.
 
@@ -74,3 +74,9 @@ The subsequent two-step training run (verify6) enabled both `VERL_SPARSE_VERIFY_
 The packaged checks in [the Ascend test README](../tests/checkpoint_engine/ascend_sparse/README.md) were rerun against the formatted production files on Ascend: 1,152 mixed expert comparisons, 288 large NaN/tile-boundary comparisons, 297 integration comparisons, raw-bit repack checks and 27 four-rank HCCL cases all passed. These cover BF16/FP16/FP32, empty inputs, NaNs, infinity, negative zero, ordering and payload partitioning. Ruff lint and formatting checks also passed.
 
 Additional evidence under the same diagnostic directory: `verify6-103-export.json`, `verify6-110-collected.json`, `verify6-metrics.txt`, `verify6-ray-{110,103}.tgz`, `v11-review-tests.log` and `v11-formatted-installed-manifest.json`. Both external-code manifests `external-code-v11-{110,103}.json` match the previous manifests; vLLM and installed vLLM-Ascend were not edited. The perf6 source preflight checked both Ray nodes, and the actual trainer environment was recorded in `perf6-actor-env103.txt` with the optimized source path and neither oracle enabled.
+
+## Batched export performance
+
+The clean four-step perf6 run completed with exit 0, both oracles and profiling disabled, and no direct-path fallback reported on either node. Its `timing_s/update_weights` values were 10.146371, 9.958071, 6.606734 and 6.916970 seconds: **8.407037 seconds mean, 2.5252x faster than full HCCL**. This still misses the 5x target. All four updates, including the slower first two, are included in the mean; initial full seeding is excluded as in the baseline.
+
+The configuration matches the baseline described above. The trainer ran on 7.150.8.103 and the standalone rollout on 7.150.13.110; placement was reversed relative to perf4, so the change from perf4 should not be treated as an isolated component benchmark. Evidence: `perf6-summary.json`, `perf6-metrics.txt`, `perf6-{110,103}-collected.json`, `perf6-ray-{110,103}.tgz`, `perf6-ray-source.json`, `perf6-actor-env103.txt`, and `sparse-perf6.exit` under the diagnostic directory.
