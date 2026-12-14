@@ -358,7 +358,9 @@ def _exchange_slot_tables(index: list[McoreParamExport], slot_cache: dict) -> No
         rec.slots = [(n, tuple(shape)) for (n, shape) in union.keys()] if union else None
 
 
-def mcore_hf_delta_entry(rec: McoreParamExport, _place, lidx: torch.Tensor, lval: torch.Tensor, slot_cache: dict):
+def _native_mcore_hf_delta_entry(
+    rec: McoreParamExport, _place, lidx: torch.Tensor, lval: torch.Tensor, slot_cache: dict
+):
     """Probe one mcore param's shard-local delta into its final HF-coordinate
     entry ``(slots, dtype_str, counts, hf_idx, hf_val)``.
 
@@ -432,3 +434,63 @@ def mcore_hf_delta_entry(rec: McoreParamExport, _place, lidx: torch.Tensor, lval
         hf_idx = torch.empty(0, dtype=torch.int32, device=lval.device)
         hf_val = torch.empty(0, dtype=lval.dtype, device=lval.device)
     return slots, dtype_str, counts, hf_idx, hf_val
+
+
+def mcore_hf_delta_entry(rec, _place, lidx, lval, slot_cache):
+    """Use sparse expert coordinates when their exact Bridge mapping is known."""
+    import os
+
+    from .sparse_expert_coordinates import try_expert_entry
+
+    slots = rec.slots if rec.slots is not None else slot_cache.get(rec.megatron_name)
+    fast = None
+    if rec.param is not None and slots is not None and lidx.numel():
+        fast = try_expert_entry(rec, lidx, lval, slots)
+    if fast is None:
+        return _native_mcore_hf_delta_entry(rec, _place, lidx, lval, slot_cache)
+    if os.environ.get("VERL_SPARSE_VERIFY_EXPORT") == "1":
+        native = _native_mcore_hf_delta_entry(rec, _place, lidx, lval, slot_cache)
+        bits = {2: torch.int16, 4: torch.int32, 8: torch.int64}[lval.element_size()]
+        if (
+            fast[:2] != native[:2]
+            or not torch.equal(fast[2], native[2])
+            or not torch.equal(fast[3], native[3])
+            or not torch.equal(fast[4].view(bits), native[4].view(bits))
+        ):
+            raise AssertionError(f"Sparse coordinate/native export mismatch: {rec.megatron_name}")
+        print(f"SPARSE_EXPORT_BITWISE_OK name={rec.megatron_name} elements={lidx.numel()}", flush=True)
+    return fast
+
+
+def mcore_hf_delta_entries(records, slot_cache):
+    """Batch supported exact expert conversions, retaining per-entry native fallback."""
+    import os
+
+    from .sparse_expert_coordinates import try_expert_entries
+
+    selected, positions = [], []
+    for i, (rec, place, idx, val) in enumerate(records):
+        slots = rec.slots if rec.slots is not None else slot_cache.get(rec.megatron_name)
+        if rec.param is not None and slots is not None and idx.numel():
+            positions.append(i)
+            selected.append((rec, idx, val, slots))
+    optimized = dict(zip(positions, try_expert_entries(selected), strict=True))
+    entries = []
+    verify = os.environ.get("VERL_SPARSE_VERIFY_EXPORT") == "1"
+    for i, (rec, place, idx, val) in enumerate(records):
+        fast = optimized.get(i)
+        if fast is None:
+            fast = _native_mcore_hf_delta_entry(rec, place, idx, val, slot_cache)
+        elif verify:
+            native = _native_mcore_hf_delta_entry(rec, place, idx, val, slot_cache)
+            bits = {2: torch.int16, 4: torch.int32, 8: torch.int64}[val.element_size()]
+            if (
+                fast[:2] != native[:2]
+                or not torch.equal(fast[2], native[2])
+                or not torch.equal(fast[3], native[3])
+                or not torch.equal(fast[4].view(bits), native[4].view(bits))
+            ):
+                raise AssertionError(f"Sparse coordinate/native export mismatch: {rec.megatron_name}")
+            print(f"SPARSE_EXPORT_BITWISE_OK name={rec.megatron_name} elements={idx.numel()}", flush=True)
+        entries.append(fast)
+    return entries

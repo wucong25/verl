@@ -1095,6 +1095,12 @@ class MegatronEngine(BaseEngine):
         rec = self._delta_export_by_name[name]
         return mcore_hf_delta_entry(rec, place, lidx, lval, self._delta_slot_cache)
 
+    def _hf_delta_entries(self, records):
+        from .delta_export import mcore_hf_delta_entries
+
+        exports = [(self._delta_export_by_name[name], place, idx, val) for name, _spec, place, idx, val in records]
+        return mcore_hf_delta_entries(exports, self._delta_slot_cache)
+
     def get_per_tensor_param_delta_shard(self, **kwargs):
         """Yield the delta engine's steady payloads -- FINAL HF-coordinate entries
         per mcore parameter (see the FSDP engine's method of the same name for the
@@ -1104,7 +1110,7 @@ class MegatronEngine(BaseEngine):
 
         self._delta_shard_snap = getattr(self, "_delta_shard_snap", {})
         gen, _ = self.get_per_tensor_param_shard()
-        return hf_delta_export(gen, self._delta_shard_snap, self._hf_delta_entry), None
+        return hf_delta_export(gen, self._delta_shard_snap, self._hf_delta_entry, self._hf_delta_entries), None
 
     def disable_adapter(self) -> ContextManager:
         return self.peft_cls.disable_adapter(self.module)

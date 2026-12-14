@@ -10,6 +10,9 @@ This change optimizes the verl-owned transport and expert update path. It does n
 - Clone asynchronous send buffers before recording their readiness event so exporter buffer reuse cannot corrupt an in-flight chunk.
 - Capture the NPU device and stream explicitly for full HCCL broadcast threads.
 - Apply the existing verl compatibility hook to modular RoutedExperts as well as legacy FusedMoE.
+- Convert supported Bridge expert mappings directly from sparse coordinates, batching up to 64 records or 16 MiB of sparse input. A fused NPU kernel maps gate/up/down coordinates and preserves raw value bits; unsupported mappings retain native export. NaN filtering matches the native probe.
+- Repack rank-major gathered payloads into parameter-major buffers with one tiled NPU kernel instead of per-parameter tensor concatenations.
+- Reuse the exchanged count matrix when partitioning payload rounds, avoiding repeated count collectives and host transfers.
 
 ## Configuration
 
@@ -31,6 +34,8 @@ Use the existing vllm_sparse_hccl backend with these Hydra overrides:
 Device snapshots and queued clones consume additional HBM. Keep the queue bounded. Set VERL_SPARSE_VERIFY_NATIVE=1 in every worker environment for native-loader bitwise verification; leave it unset for timing runs.
 
 ## Measured result
+
+The table below measures the initial receiver optimization in commit c4bfb8dc. It does **not** measure the subsequent batched export, repack and count-reuse changes. Their clean four-step training measurement (perf6) is still running at submission time; component timings must not be interpreted as training speedup.
 
 Two nodes with 16 logical Ascend devices each; Qwen3-30B-A3B; MindSpeed TP4/PP2/EP2/ETP4; standalone rollout TP4 on the second node; GSM8K, batch 16, n=2, prompt 512, response 256, learning rate 1e-6. Base verl revision e1b0aabeecad52be3f9d289e7619ccd3752dfa93. Requested image derived from container 2b8f03b81e77, image digest df5c2b37de5fe6fdc028a23d5819b5d0cd4b3e3f9491d111552001d7ffc3b95e. vLLM revision ced6857afa0ea7b2e3f0846a62e1394e90f15607; installed vLLM-Ascend revision c05c5d17991e5d722fec852a922d81303f704fe9.
 
@@ -61,3 +66,11 @@ These require the pinned Ascend/vLLM environment and an available NPU. They were
 Raw evidence remains in /efs_rl/w00848261/sparse-hccl-diag: baseline2-summary.json, perf4-summary.json, perf4-metrics.txt, verify3-103-collected.json, verify3-oracle-raw103.txt and external-code-v4-{110,103}.json. The training wrappers there preserve the complete environment-specific launch configuration. No 5x performance claim is made by this commit.
 
 Submission checks: Ruff lint and formatting checks passed. All six production Python files match the tested server implementation at AST level after normalizing import order; the temporary placement diagnostic print was excluded. The packaged NPU checks were not rerun during submission while the existing diagnostic job was still active.
+
+## Batched export validation
+
+The subsequent two-step training run (verify6) enabled both `VERL_SPARSE_VERIFY_EXPORT=1` and `VERL_SPARSE_VERIFY_NATIVE=1`. All 16 trainer ranks passed 90,872 native-export comparisons covering 552,928,289 sparse elements. All 16 receiver processes passed 432 native-loader batches covering 545,440 patch applications, with no fallback or mismatch. This run exited 0. Its 64.97/66.18-second update timings include both expensive oracles and are not performance measurements.
+
+The packaged checks in [the Ascend test README](../tests/checkpoint_engine/ascend_sparse/README.md) were rerun against the formatted production files on Ascend: 1,152 mixed expert comparisons, 288 large NaN/tile-boundary comparisons, 297 integration comparisons, raw-bit repack checks and 27 four-rank HCCL cases all passed. These cover BF16/FP16/FP32, empty inputs, NaNs, infinity, negative zero, ordering and payload partitioning. Ruff lint and formatting checks also passed.
+
+Additional evidence under the same diagnostic directory: `verify6-103-export.json`, `verify6-110-collected.json`, `verify6-metrics.txt`, `verify6-ray-{110,103}.tgz`, `v11-review-tests.log` and `v11-formatted-installed-manifest.json`. Both external-code manifests `external-code-v11-{110,103}.json` match the previous manifests; vLLM and installed vLLM-Ascend were not edited. The perf6 source preflight checked both Ray nodes, and the actual trainer environment was recorded in `perf6-actor-env103.txt` with the optimized source path and neither oracle enabled.

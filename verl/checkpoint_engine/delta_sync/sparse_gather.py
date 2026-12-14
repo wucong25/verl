@@ -89,15 +89,26 @@ def gather_slot_entries_to_rank0(
     (None elsewhere) -- bit-identical to K individual gathers, ~K x fewer
     collectives and host syncs.
     """
-    rank = dist.get_rank(group)
+    dist.get_rank(group)
     world = dist.get_world_size(group)
-    dst = dist.get_global_rank(group, 0) if group is not None else 0
+    dist.get_global_rank(group, 0) if group is not None else 0
     dev = idx_concat.device
-    k = int(counts.numel())
+    int(counts.numel())
 
     counts_all = [torch.zeros_like(counts) for _ in range(world)]
     dist.all_gather(counts_all, counts.to(dev), group=group)
     counts_cpu = torch.stack(counts_all).cpu().tolist()  # one D2H sync instead of `world`
+
+    return _gather_known_counts(idx_concat, val_concat, counts_cpu, group, max_round_bytes)
+
+
+def _gather_known_counts(idx_concat, val_concat, counts_cpu, group=None, max_round_bytes=None):
+    """Reuse the exchanged count matrix when partitioning payload rounds."""
+    rank = dist.get_rank(group)
+    world = dist.get_world_size(group)
+    dst = dist.get_global_rank(group, 0) if group is not None else 0
+    dev = idx_concat.device
+    k = len(counts_cpu[0])
 
     if max_round_bytes is not None and k > 1:
         # Deterministic sub-rounds: every rank sees the same counts matrix, so all
@@ -119,11 +130,10 @@ def gather_slot_entries_to_rank0(
             for i in range(k):
                 my_off.append(my_off[-1] + counts_cpu[rank][i])
             for lo, hi in zip(cuts[:-1], cuts[1:], strict=False):
-                sub_counts = torch.tensor(counts_cpu[rank][lo:hi], dtype=torch.int64, device=dev)
-                sub = gather_slot_entries_to_rank0(
+                sub = _gather_known_counts(
                     idx_concat[my_off[lo] : my_off[hi]],
                     val_concat[my_off[lo] : my_off[hi]],
-                    sub_counts,
+                    [row[lo:hi] for row in counts_cpu],
                     group=group,
                 )
                 if rank == 0:
@@ -152,6 +162,12 @@ def gather_slot_entries_to_rank0(
         val_all = torch.empty(world * max_n, dtype=val_pad.dtype, device=dev)
         dist.all_gather_into_tensor(idx_all, idx_pad, group=group)
         dist.all_gather_into_tensor(val_all, val_pad, group=group)
+        if idx_all.dtype == torch.int32 and val_all.dtype in (torch.bfloat16, torch.float16, torch.float32):
+            if rank != 0:
+                return None
+            from .npu_sparse_repack import repack_gathered
+
+            return repack_gathered(idx_all, val_all, counts_cpu, max_n)
         idx_list = idx_all.view(world, max_n).unbind(0) if rank == 0 else None
         val_list = val_all.view(world, max_n).unbind(0) if rank == 0 else None
     else:

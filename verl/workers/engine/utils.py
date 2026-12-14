@@ -235,7 +235,31 @@ def _hf_entry_identity(name, spec, place, lidx, lval):
     return [(name, tuple(spec.full_shape))], str(lval.dtype).replace("torch.", ""), counts, gidx, lval
 
 
-def hf_delta_export(gen, snaps: dict, entry_fn):
+def _iter_batched_hf_entries(deltas, entry_batch_fn, max_entries=64, max_bytes=16 << 20):
+    """Bound sparse conversion batches while preserving record and group order."""
+    if max_entries <= 0 or max_bytes <= 0:
+        raise ValueError("Sparse entry batch limits must be positive")
+    batch, size = [], 0
+
+    def flush():
+        records = [(name, spec, place, idx, val) for (name, spec, place, _), idx, val in batch]
+        entries = entry_batch_fn(records)
+        for entry, ((_, _, _, pg), _, _) in zip(entries, batch, strict=True):
+            yield (*entry, pg)
+
+    for item in deltas:
+        _, idx, val = item
+        item_bytes = idx.numel() * idx.element_size() + val.numel() * val.element_size()
+        if batch and (len(batch) >= max_entries or size + item_bytes > max_bytes):
+            yield from flush()
+            batch, size = [], 0
+        batch.append(item)
+        size += item_bytes
+    if batch:
+        yield from flush()
+
+
+def hf_delta_export(gen, snaps: dict, entry_fn, entry_batch_fn=None):
     """STEADY export: wrap a raw ``(name, local_shard, spec)`` exporter into final
     HF-coordinate delta entries ``(slots, dtype_str, counts, hf_idx, hf_val,
     gather_group)`` -- diff against the pinned snapshot, refresh it, then hand the
@@ -264,8 +288,12 @@ def hf_delta_export(gen, snaps: dict, entry_fn):
     if is_npu_available:
         from verl.checkpoint_engine.delta_sync.batched_diff import iter_batched_shard_deltas
 
-        for (name, spec, place, pg), lidx, lval in iter_batched_shard_deltas(records()):
-            yield (*entry_fn(name, spec, place, lidx, lval), pg)
+        deltas = iter_batched_shard_deltas(records())
+        if entry_batch_fn is not None:
+            yield from _iter_batched_hf_entries(deltas, entry_batch_fn)
+        else:
+            for (name, spec, place, pg), lidx, lval in deltas:
+                yield (*entry_fn(name, spec, place, lidx, lval), pg)
         return
 
     for (name, spec, place, pg), local, snap, contributes in records():
