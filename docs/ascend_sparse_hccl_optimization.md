@@ -16,6 +16,8 @@ Latest clean four-update result (perf12): **6.716064 seconds mean**, compared wi
 - Repack rank-major gathered payloads into parameter-major buffers with one tiled NPU kernel instead of per-parameter tensor concatenations.
 - Reuse the exchanged count matrix when partitioning payload rounds, avoiding repeated count collectives and host transfers.
 - Reuse parameter storage metadata within each receiver call and describe expert views in Python, avoiding repeated tensor-view dispatch. Nothing is cached across model sleep or parameter replacement.
+- Skip the explicit full Python garbage collection during NPU shard export model reload; automatic collection and the existing offload collection remain enabled.
+- Use int32 receiver address arithmetic and packed indices when storage, strides and logical boundaries fit; retain int64 otherwise. This passed actual training correctness checks, but its clean training performance measurement is still pending.
 
 ## Configuration
 
@@ -26,15 +28,16 @@ source /usr/local/Ascend/ascend-toolkit/set_env.sh
 source /usr/local/Ascend/nnal/atb/set_env.sh
 ```
 
-Use the existing vllm_sparse_hccl backend with these Hydra overrides:
+Use the existing vllm_sparse_hccl backend with the best measured configuration (perf12):
 
 ```text
 +actor_rollout_ref.rollout.checkpoint_engine.engine_kwargs.vllm_sparse_hccl.snapshot_device=device
-+actor_rollout_ref.rollout.checkpoint_engine.engine_kwargs.vllm_sparse_hccl.batch_gather=256
++actor_rollout_ref.rollout.checkpoint_engine.engine_kwargs.vllm_sparse_hccl.batch_gather=1024
 +actor_rollout_ref.rollout.checkpoint_engine.engine_kwargs.vllm_sparse_hccl.max_inflight_chunks=2
+actor_rollout_ref.rollout.checkpoint_engine.update_weights_bucket_megabytes=128
 ```
 
-Device snapshots and queued clones consume additional HBM. Keep the queue bounded. Set VERL_SPARSE_VERIFY_NATIVE=1 in every worker environment for native-loader bitwise verification; leave it unset for timing runs.
+Device snapshots and queued packed payloads consume additional HBM. Keep the queue bounded. Set VERL_SPARSE_VERIFY_NATIVE=1 in every worker environment for native-loader bitwise verification; leave it unset for timing runs.
 
 ## Measured result
 
@@ -164,3 +167,5 @@ Evidence under the diagnostic directory: `profile16-{103,110}-receiver-stages.js
 The packaged `check_scatter_address_width.py` also passed against the installed production package on an idle NPU (`v19-portable-test.log`, exit 0). It uses the repository import directly, without experimental module injection.
 
 The first clean performance attempt after this change, perf13, is invalid: it exited 1 during model initialization and recorded zero update metrics. An external GLM-4.7 VLLM job occupied 55,026 MiB (about 53.7 GiB) on 7.150.8.103; a 3.38 GiB trainer allocation failed with only 1.72 GiB free. Both Ray logs were archived before resetting the runtime. The identified service process tree was cleared under the user's authorization, using container membership and process start-time guards. Evidence: `perf13-invalid.json`, `perf13-terminal-npu103.txt`, `perf13-occupier-cleanup.json`, and `perf13-ray-{110,103}.tgz`. This failure does not measure sparse synchronization performance.
+
+The perf14 retry also exited 1 before any update metrics, during model initialization: HCCL Scatter/Broadcast reported an AICPU `RunAicpuKfcResInitV2` failure (507018). An external GLM-4.7 service started on 7.150.13.110 after preflight and occupied all 16 NPUs. This concurrent occupancy was confirmed, but its causal role in the AICPU error has not been established. Both Ray archives and the 110 runtime plog were saved before reset; the identified external service tree was cleared with process identity guards. Evidence: `perf14-invalid.json`, `perf14-terminal-npu{110,103}.txt`, `perf14-occupier-cleanup.json`, `perf14-ray-{110,103}.tgz`, and `perf14-plog-110.tgz`. This attempt supplies no sparse performance result.
