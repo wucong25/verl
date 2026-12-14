@@ -16,6 +16,8 @@ python "$T/check_sparse_repack.py"
 python "$T/check_expert_metadata.py"
 python "$T/check_expert_routing.py"
 python "$T/check_scatter_address_width.py"
+python "$T/check_scatter_bf16_words.py"
+python "$T/check_scatter_nan_rejection.py"
 python "$T/check_model_load_gc.py"
 torchrun --nnodes=1 --nproc_per_node=4 \
   --master_addr=127.0.0.1 --master_port=29587 "$T/check_sparse_gather.py"
@@ -39,6 +41,9 @@ torchrun --nnodes=1 --nproc_per_node=4 \
   including empty and mixed TP lanes, raw value bits, int64 fallback above
   2**31 storage elements, and a large logical boundary with small storage.
   The large-address case needs slightly more than 4 GiB of free NPU memory.
+- BF16 word checks cover all 65,282 non-NaN bit patterns, including subnormals,
+  signed zeros and infinities, while preserving untouched storage containing NaNs.
+  A separate NaN-containing payload check requires rejection before any write.
 - Send ownership checks cover queued source reuse, strided views, mixed payload
   dtypes, NaN/Inf/negative zero, empty patches, error propagation and transport order.
 

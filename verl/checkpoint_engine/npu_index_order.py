@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Batched proof of unique indices in global or TP column-band order."""
 
+import numpy as np
 import torch
 import triton
 import triton.language as tl
@@ -53,6 +54,16 @@ def _reduce(Meta, Flags, Status, BLOCK: tl.constexpr):
     tl.store(Status + row, unproven)
 
 
+def _build_order_schedule(metadata, total):
+    """Build the same tile map without one Python tuple per device tile."""
+    counts = np.fromiter((entry[4] for entry in metadata), dtype=np.int64, count=len(metadata))
+    starts = np.cumsum(counts, dtype=np.int64) - counts
+    schedule = np.empty((total, 2), dtype=np.int32)
+    schedule[:, 0] = np.repeat(np.arange(len(metadata), dtype=np.int32), counts)
+    schedule[:, 1] = np.arange(total, dtype=np.int64) - np.repeat(starts, counts)
+    return torch.from_numpy(schedule)
+
+
 def indices_have_proven_order(patches):
     patches = [p for p in patches if p.indices.numel() > 1]
     if not patches:
@@ -62,27 +73,26 @@ def indices_have_proven_order(patches):
         p.indices.dtype != torch.int32 or not p.indices.is_contiguous() or p.indices.device != device for p in patches
     ):
         return False
-    metadata, work = [], []
+    metadata = np.empty((len(patches), 6), dtype=np.int64)
+    total = 0
     for row, p in enumerate(patches):
         count = triton.cdiv(p.indices.numel(), 4096)
         cols = p.shape[1] if len(p.shape) == 2 and p.shape[1] > 0 else 1
         if cols >= 2**31:
             return False
-        metadata.append(
-            (
-                p.indices.data_ptr(),
-                p.indices.numel(),
-                cols,
-                len(work),
-                count,
-                cols.bit_length() - 1 if cols & (cols - 1) == 0 else -1,
-            )
+        metadata[row] = (
+            p.indices.data_ptr(),
+            p.indices.numel(),
+            cols,
+            total,
+            count,
+            cols.bit_length() - 1 if cols & (cols - 1) == 0 else -1,
         )
-        work.extend((row, tile) for tile in range(count))
-    meta = torch.tensor(metadata, dtype=torch.int64, device="cpu").to(device)
-    schedule = torch.tensor(work, dtype=torch.int32, device="cpu").to(device)
-    flags = torch.empty((len(work), 5), dtype=torch.int32, device=device)
+        total += count
+    meta = torch.from_numpy(metadata).to(device)
+    schedule = _build_order_schedule(metadata, total).to(device)
+    flags = torch.empty((total, 5), dtype=torch.int32, device=device)
     status = torch.empty(len(patches), dtype=torch.int32, device=device)
-    _order[(len(work),)](meta, schedule, flags, 4096)
+    _order[(total,)](meta, schedule, flags, 4096)
     _reduce[(len(patches),)](meta, flags, status, 256)
     return not any(status.cpu().tolist())

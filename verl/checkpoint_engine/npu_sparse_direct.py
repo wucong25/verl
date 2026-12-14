@@ -3,6 +3,7 @@
 
 import re
 
+import numpy as np
 import torch
 import triton
 import triton.language as tl
@@ -154,7 +155,21 @@ def _grouped_scatter(entries, meta, schedule, work_size, device):
         indices = packed_indices[start:end]
         positions = (indices >= 0).nonzero(as_tuple=False).reshape(-1)
         if positions.numel():
-            flat.index_put_((indices[positions],), packed_values[start:end][positions], accumulate=False)
+            flat.view(torch.bfloat16).index_put_(
+                (indices.index_select(0, positions),),
+                packed_values[start:end].index_select(0, positions).view(torch.bfloat16),
+                accumulate=False,
+            )
+
+
+def _build_scatter_schedule(metadata, total):
+    """Build the tile map without allocating one Python tuple per tile."""
+    counts = np.fromiter((entry[13] for entry in metadata), dtype=np.int64, count=len(metadata))
+    starts = np.cumsum(counts, dtype=np.int64) - counts
+    schedule = np.empty((total, 2), dtype=np.int32)
+    schedule[:, 0] = np.repeat(np.arange(len(metadata), dtype=np.int32), counts)
+    schedule[:, 1] = np.arange(total, dtype=np.int64) - np.repeat(starts, counts)
+    return torch.from_numpy(schedule)
 
 
 @torch.no_grad()
@@ -162,10 +177,11 @@ def apply_entries(entries):
     """Validate the entire batch before any stores. False means native fallback."""
     if not entries:
         return True
-    metadata, work = [], []
+    metadata = np.empty((len(entries), 15), dtype=np.int64)
+    work_size = 0
     device = entries[0][0].values.device
     names = set()
-    for p, destination, dim, begin, end, shift in entries:
+    for row, (p, destination, dim, begin, end, shift) in enumerate(entries):
         total = _validate_patch_structure(p)
         if (
             p.name in names
@@ -194,40 +210,37 @@ def apply_entries(entries):
         if destination.shape[1] != expected[1] or destination.shape[0] < expected[0] + shift:
             return False
         count = triton.cdiv(p.indices.numel(), _BLOCK)
-        row = len(metadata)
-        metadata.append(
-            [
-                p.indices.data_ptr(),
-                p.values.data_ptr(),
-                destination.data_ptr(),
-                p.indices.numel(),
-                total,
-                p.shape[1],
-                *destination.stride(),
-                dim,
-                begin,
-                end,
-                shift,
-                len(work),
-                count,
-                p.shape[1].bit_length() - 1 if p.shape[1] & (p.shape[1] - 1) == 0 else -1,
-            ]
+        metadata[row] = (
+            p.indices.data_ptr(),
+            p.values.data_ptr(),
+            destination.data_ptr(),
+            p.indices.numel(),
+            total,
+            p.shape[1],
+            *destination.stride(),
+            dim,
+            begin,
+            end,
+            shift,
+            work_size,
+            count,
+            p.shape[1].bit_length() - 1 if p.shape[1] & (p.shape[1] - 1) == 0 else -1,
         )
-        work.extend((row, tile) for tile in range(count))
-    if not work:
+        work_size += count
+    if not work_size:
         return True
-    meta = torch.tensor(metadata, dtype=torch.int64, device="cpu").to(device)
-    schedule = torch.tensor(work, dtype=torch.int32, device="cpu").to(device)
-    flags = torch.empty((len(work), 6), dtype=torch.int32, device=device)
+    meta = torch.from_numpy(metadata).to(device)
+    schedule = _build_scatter_schedule(metadata, work_size).to(device)
+    flags = torch.empty((work_size, 6), dtype=torch.int32, device=device)
     status = torch.empty((len(entries), 2), dtype=torch.int32, device=device)
-    _validate[(len(work),)](meta, schedule, flags, _BLOCK)
+    _validate[(work_size,)](meta, schedule, flags, _BLOCK)
     _reduce_flags[(len(entries),)](meta, flags, status, 256)
     checks = status.cpu().tolist()
     if any(bad for bad, _ in checks):
         raise ValueError("Sparse expert patches contain NaN or out-of-range indices")
     if any(unproven for _, unproven in checks):
         return False
-    _grouped_scatter(entries, meta, schedule, len(work), device)
+    _grouped_scatter(entries, meta, schedule, work_size, device)
     return True
 
 

@@ -2,9 +2,9 @@
 
 This change optimizes the verl-owned transport and expert update path. It does not modify vLLM or vLLM-Ascend source files. AI assistance was used to implement and validate it.
 
-**The 5x target remains unmet.** Submitted production code is V19. Its best clean four-update result (perf15) is **5.742451 seconds mean**, with trainers on 7.150.8.103. The current-code full baseline (full-baseline3) is **20.730085 seconds**, with trainers on 7.150.13.110; these opposite placements do not form a controlled speedup comparison. The same-placement V19 run (perf19, `batch_gather=2048`) averaged **6.343683 seconds**, an arithmetic ratio of **3.2678x**, subject to the run qualifications recorded below.
+**The 5x target remains unmet.** Submitted code includes the V26+V28b+V29+V30 receiver changes; the earlier V19 measurements remain below. V19's best clean four-update result (perf15) is **5.742451 seconds mean**, with trainers on 7.150.8.103. The current-code full baseline (full-baseline3) is **20.730085 seconds**, with trainers on 7.150.13.110; these opposite placements do not form a controlled speedup comparison. The same-placement V19 run (perf19, `batch_gather=2048`) averaged **6.343683 seconds**, an arithmetic ratio of **3.2678x**, subject to the run qualifications recorded below.
 
-Experimental V26 changes the final native write to BF16 `index_put_`; V28b and V29 replace Python tuple tile schedules with NumPy arrays; V30 uses NumPy metadata matrices. These candidates are not in submitted production code. The combination passed verify22's double oracle. Perf27 completed four updates at **4.993026 seconds mean**, an arithmetic **4.1518x** against full-baseline3 with the same actual node placement. External workloads appeared during initialization, and log warnings remain unresolved; this is not a clean controlled speedup claim. It does not establish removal of the receiver GC spike. The detailed sections below preserve earlier measurements and their limitations.
+Experimental V26 changes the final native write to BF16 `index_put_`; V28b and V29 replace Python tuple tile schedules with NumPy arrays; V30 uses NumPy metadata matrices. These changes are now included in submitted code. The combination passed verify22's double oracle. Perf27 completed four updates at **4.993026 seconds mean**, an arithmetic **4.1518x** against full-baseline3 with the same actual node placement. External workloads appeared during initialization, and log warnings remain unresolved; this is not a clean controlled speedup claim. It does not establish removal of the receiver GC spike. The detailed sections below preserve earlier measurements and their limitations.
 
 ## Implementation
 
@@ -344,7 +344,7 @@ There were **zero completed oracle comparisons and zero update timings**. Both a
 
 ## V30 candidate: fewer tracked metadata allocations
 
-V30 replaces the scatter and order-check Python metadata containers with preallocated NumPy int64 matrices and `torch.from_numpy`. Device kernels, address guards, schedules and GC policy are unchanged. The candidate was installed in experimental opt-src after the standalone checks below; submitted production code remains unchanged.
+V30 replaces the scatter and order-check Python metadata containers with preallocated NumPy int64 matrices and `torch.from_numpy`. Device kernels, address guards, schedules and GC policy are unchanged. The candidate was installed in experimental opt-src after the standalone checks below; production code was unchanged at that stage; the combination was subsequently submitted after verify22 and perf27.
 
 A CPU test extracted the actual metadata-building prefixes from reference and candidate functions. All **16 metadata-matrix and tile-total comparisons** passed. Across 100 calls with 1,865 rows, scatter metadata construction averaged **0.008294 s** for the reference and **0.007522 s** for V30; generation 0/1/2 collection counts were **[184,16,0]** and **[0,0,0]**. Order metadata averaged **0.003894 s** and **0.003781 s**, with counts **[2,0,0]** and **[0,0,0]**. Automatic GC remained enabled with unchanged thresholds. These measurements do not establish removal of the full-training generation-2 spike.
 
@@ -365,3 +365,12 @@ The run exited 0 after four updates: **5.251925, 4.405126, 4.578719, 5.736333 se
 Complete-step times were **82.482786, 49.808829, 49.883531, 49.899564 seconds**. Peak recorded allocated/reserved memory was **40.081935/40.539063 GiB**. Both Ray archives were saved and parsed before cleanup: 110 **702,722 bytes/554 members**, 103 **357,393 bytes/216 members**. No EngineDeadError records were found. The 110 archive contains a reduce_scatter warning (3,616,768 input versus 3,473,408 expected elements); the 103 archive records DataLoader worker 117359 being killed. Neither warning has been proven harmless.
 
 Reproduce collection with `collect-sparse-run.py perf27-103` on 103, archive both Ray log directories, then run `summarize-perf27.py`. Evidence under the diagnostic directory: `run-sparse-perf27.sh`, `perf27-summary.json`, `perf27-metrics.txt`, `perf27-actor-env110.json`, `perf27-ray-source.json`, `external-code-perf27-{110,103}.json`, `perf27-occupancy-watch-{110,103}.jsonl`, `sparse-perf27.exit` and `perf27-ray-{110,103}.tgz`.
+
+
+## Submission of the combined receiver changes
+
+The submitted receiver files have identical Python ASTs to the V30 candidate files used by verify22 and perf27; formatting is the only difference. The diff retains validation before writes, int64 address fallback and automatic GC policy. It replaces advanced gathers with `index_select`, writes BF16 views through native `index_put_`, and builds tile schedules and metadata using NumPy arrays. No vLLM or vLLM-Ascend source is changed.
+
+Validation includes the previously recorded combined double oracle, full-storage CPU-reference checks, int32 boundary tests and order checks. Ruff formatting/checks passed for both receiver files and the two portable BF16 regression checks. The measured 4.1518x ratio remains qualified as described above; submitting this implementation does not establish the 5x goal or isolate each change's performance contribution.
+
+The portable `check_scatter_bf16_words.py` and `check_scatter_nan_rejection.py` were rerun on node 103 against combined opt-src and exited 0: all 65,282 non-NaN words preserved exact bits, and the 65,536-word payload containing NaNs was rejected with the complete backing storage unchanged. Output is saved as `v30-submission-bits.log`. These checks import the selected repository implementation and contain no diagnostic-directory or candidate-module dependency.
