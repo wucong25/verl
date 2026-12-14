@@ -2,6 +2,8 @@
 
 This change optimizes the verl-owned transport and expert update path. It does not modify vLLM or vLLM-Ascend source files. AI assistance was used to implement and validate it.
 
+Latest clean four-update result (perf12): **6.716064 seconds mean**, compared with the recorded full-HCCL mean of 21.229698 seconds (**3.1610x**). The 5x target remains unmet. Trainer/rollout node roles were reversed relative to that full baseline; a matched-placement repeat is required before treating this ratio as a controlled comparison.
+
 ## Implementation
 
 - Pack sparse expert coordinates into storage-relative indices and group native int16 writes by backing storage, preserving BF16 bits and transposed expert views.
@@ -139,4 +141,10 @@ With the bucket restored to 128 MiB, increasing `batch_gather` from 256 to 1024 
 
 Both requested steps completed and the process exited 0. A DataLoader child-killed traceback and an `EngineDeadError` were logged after final validation; their root cause was not independently established. The correctness checks cover the completed updates, not a claim that shutdown was error-free. Evidence: `verify11-summary.json`, `verify11-103-export.json`, `verify11-110-collected.json`, `verify11-actor-env103.json`, `verify11-ray-source.json`, and `verify11-ray-{110,103}.tgz`.
 
-The subsequent perf11 attempt is **invalid as a performance measurement**: it exited 1 before recording any update timings. A separate training job occupied all 16 NPUs on 7.150.8.103 after the preflight, leaving 21.32 GiB free where rollout startup required 30.63 GiB. The conflicting job was identified by process ancestry and container membership and cleared under the user's authorization. Its failure must not be attributed to the gather configuration or included in speedup statistics. Evidence: `perf11-invalid.json`, `perf11-terminal-npu103.txt`, `perf11-occupier-cleanup.json`, and both `perf11-ray-{110,103}.tgz` archives. No performance benefit is established for `batch_gather=1024` yet.
+The subsequent perf11 attempt is **invalid as a performance measurement**: it exited 1 before recording any update timings. A separate training job occupied all 16 NPUs on 7.150.8.103 after the preflight, leaving 21.32 GiB free where rollout startup required 30.63 GiB. The conflicting job was identified by process ancestry and container membership and cleared under the user's authorization. Its failure must not be attributed to the gather configuration or included in speedup statistics. Evidence: `perf11-invalid.json`, `perf11-terminal-npu103.txt`, `perf11-occupier-cleanup.json`, and both `perf11-ray-{110,103}.tgz` archives.
+
+The clean retry, perf12, completed four updates and exited 0 with production commit ad80f555, a 128 MiB bucket, `batch_gather=1024`, device snapshots and at most two in-flight sends. Both oracles and profiling were disabled. Timings were 6.293886, 9.360004, 5.797636 and 5.412730 seconds: **6.716064 seconds mean, 3.1610x relative to the recorded full baseline**. All four updates are included; initial full seeding is excluded. No fallback or mismatch was logged. Independent bitwise correctness evidence is the verify11 run above, not the disabled oracles in this timing run.
+
+The trainer ran on 7.150.8.103 and the driver/standalone rollout on 7.150.13.110, matching perf9. The observed mean is about 7.3% lower than perf9; these single runs and differing sparse payloads do not establish statistical significance. The full baseline used the opposite node roles, so the 3.1610x ratio is not a matched-placement comparison. The target remains a mean at or below 4.245940 seconds against that baseline.
+
+After final validation, a DataLoader child-killed traceback was recorded; no EngineDeadError was found in the archived worker output. Evidence under the diagnostic directory: `perf12-summary.json`, `perf12-metrics.txt`, `perf12-{110,103}-collected.json`, `perf12-actor-env103.json`, `perf12-ray-source.json`, `sparse-perf12.exit`, and both `perf12-ray-{110,103}.tgz` archives saved before any runtime reset.
