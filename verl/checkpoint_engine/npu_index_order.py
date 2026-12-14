@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Bounded two-pass NPU uniqueness proof for sparse checkpoint patches."""
+"""Batched proof of unique indices in global or TP column-band order."""
 
 import torch
 import triton
@@ -7,52 +7,82 @@ import triton.language as tl
 
 
 @triton.jit
-def _order_one(Indices, Tiles, N, LogCols, Row, Slots, BLOCK: tl.constexpr):
+def _order(Meta, Work, Flags, BLOCK: tl.constexpr):
     tile = tl.program_id(0)
-    x = tile * BLOCK + tl.arange(0, BLOCK)
-    idx = tl.load(Indices + x, x < N, other=0)
-    previous = tl.load(Indices + x - 1, (x > 0) & (x < N), other=-1)
-    active = (x > 0) & (x < N)
-    bad = tl.max((active & (idx <= previous)).to(tl.int32), 0)
-    shift = tl.maximum(LogCols - 3, 0)
-    lane = (idx >> shift) & 7
-    previous_lane = (previous >> shift) & 7
-    band_bad = tl.max(
-        (active & ((lane < previous_lane) | ((lane == previous_lane) & (idx <= previous)))).to(tl.int32), 0
-    )
-    band_bad = tl.where(LogCols < 3, 1, band_bad)
-    tl.store(Tiles + (Row * 2) * Slots + tile, bad)
-    tl.store(Tiles + (Row * 2 + 1) * Slots + tile, band_bad)
+    row = tl.load(Work + tile * 2)
+    part = tl.load(Work + tile * 2 + 1)
+    m = Meta + row * 6
+    indices = tl.load(m).to(tl.pointer_type(tl.int32))
+    n = tl.load(m + 1)
+    cols = tl.load(m + 2).to(tl.int32)
+    log_cols = tl.load(m + 5).to(tl.int32)
+    x = part * BLOCK + tl.arange(0, BLOCK)
+    idx = tl.load(indices + x, x < n, other=0)
+    prev = tl.load(indices + tl.maximum(x - 1, 0), (x > 0) & (x < n), other=0)
+    active = (x > 0) & (x < n)
+    bad = tl.max((active & (idx <= prev)).to(tl.int32), 0)
+    tl.store(Flags + tile * 5, bad)
+    for k in tl.static_range(1, 5):
+        bands = 1 << k
+        width = tl.maximum(cols // bands, 1)
+        if log_cols >= 0:
+            shift = tl.maximum(log_cols - k, 0)
+            lane = (idx >> shift) & (bands - 1)
+            prev_lane = (prev >> shift) & (bands - 1)
+        else:
+            lane = (idx % cols) // width
+            prev_lane = (prev % cols) // width
+        bad = tl.max((active & ((lane < prev_lane) | ((lane == prev_lane) & (idx <= prev)))).to(tl.int32), 0)
+        bad = tl.maximum(bad, (cols % bands != 0).to(tl.int32))
+        tl.store(Flags + tile * 5 + k, bad)
 
 
 @triton.jit
-def _reduce(Tiles, Status, Slots, BLOCK: tl.constexpr):
+def _reduce(Meta, Flags, Status, BLOCK: tl.constexpr):
     row = tl.program_id(0)
+    start = tl.load(Meta + row * 6 + 3)
+    count = tl.load(Meta + row * 6 + 4)
     x = tl.arange(0, BLOCK)
-    result = tl.full((), 0, tl.int32)
-    for start in range(0, Slots, BLOCK):
-        flags = tl.load(Tiles + row * Slots + start + x, start + x < Slots, other=0)
-        result = tl.maximum(result, tl.max(flags, 0))
-    tl.store(Status + row, result)
+    unproven = tl.full((), 1, tl.int32)
+    for field in tl.static_range(5):
+        bad = tl.full((), 0, tl.int32)
+        for offset in range(0, count, BLOCK):
+            flags = tl.load(Flags + (start + offset + x) * 5 + field, offset + x < count, other=0)
+            bad = tl.maximum(bad, tl.max(flags, 0))
+        unproven = unproven & bad
+    tl.store(Status + row, unproven)
 
 
 def indices_have_proven_order(patches):
     patches = [p for p in patches if p.indices.numel() > 1]
     if not patches:
         return True
-    if any(p.indices.dtype != torch.int32 or not p.indices.is_contiguous() for p in patches):
-        return False
     device = patches[0].indices.device
-    if any(p.indices.device != device for p in patches):
+    if device.type != "npu" or any(
+        p.indices.dtype != torch.int32 or not p.indices.is_contiguous() or p.indices.device != device for p in patches
+    ):
         return False
-    slots = max(triton.cdiv(p.indices.numel(), 4096) for p in patches)
-    tiles = torch.zeros((len(patches), 2, slots), dtype=torch.int32, device=device)
+    metadata, work = [], []
     for row, p in enumerate(patches):
-        cols = p.shape[1] if len(p.shape) == 2 else 0
-        log_cols = cols.bit_length() - 1 if cols >= 8 and not cols & (cols - 1) else -1
-        _order_one[(triton.cdiv(p.indices.numel(), 4096),)](
-            p.indices, tiles, p.indices.numel(), log_cols, row, slots, 4096
+        count = triton.cdiv(p.indices.numel(), 4096)
+        cols = p.shape[1] if len(p.shape) == 2 and p.shape[1] > 0 else 1
+        if cols >= 2**31:
+            return False
+        metadata.append(
+            (
+                p.indices.data_ptr(),
+                p.indices.numel(),
+                cols,
+                len(work),
+                count,
+                cols.bit_length() - 1 if cols & (cols - 1) == 0 else -1,
+            )
         )
-    status = torch.empty((len(patches), 2), dtype=torch.int32, device=device)
-    _reduce[(len(patches) * 2,)](tiles, status, slots, min(4096, triton.next_power_of_2(slots)))
-    return not any(global_bad and band_bad for global_bad, band_bad in status.tolist())
+        work.extend((row, tile) for tile in range(count))
+    meta = torch.tensor(metadata, dtype=torch.int64, device="cpu").to(device)
+    schedule = torch.tensor(work, dtype=torch.int32, device="cpu").to(device)
+    flags = torch.empty((len(work), 5), dtype=torch.int32, device=device)
+    status = torch.empty(len(patches), dtype=torch.int32, device=device)
+    _order[(len(work),)](meta, schedule, flags, 4096)
+    _reduce[(len(patches),)](meta, flags, status, 256)
+    return not any(status.cpu().tolist())

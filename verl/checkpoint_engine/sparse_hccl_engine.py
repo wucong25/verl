@@ -211,6 +211,10 @@ class SparseHCCLWeightTransferEngine(SparseNCCLWeightTransferEngine):
             if patches and fast_apply is not None:
                 patches = fast_apply(patches)
             if patches:
+                from .npu_sparse_direct import apply_expert_patches
+
+                patches = apply_expert_patches(self.model, patches)
+            if patches:
                 with checkpoint_loader_views(self.model):
                     load_checkpoint_weight_patches(
                         self.model,
@@ -297,9 +301,19 @@ class SparseHCCLTrainerWeightTransferEngine(SparseNCCLTrainerWeightTransferEngin
             raise self._send_error
         if len(self._pending_sends) >= self._send_depth:
             self._pending_sends.popleft().result()
+        # Exporters may reuse source storage after this method returns. Own
+        # the chunk before recording readiness, including views into seed data.
+        retained = [
+            SparseWeightPatch(
+                name=patch.name,
+                indices=patch.indices.clone(),
+                values=patch.values.clone(),
+                full_shape=patch.full_shape,
+            )
+            for patch in patches
+        ]
         ready = torch.npu.Event()
         ready.record(torch.npu.current_stream(self.model_update_group.device))
-        retained = list(patches)
 
         def send():
             if self._send_error is not None:

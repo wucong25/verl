@@ -76,11 +76,13 @@ class BroadcastOperation:
         self.metadata = metadata
         self.socket = socket
         self.topic = topic
+        self.stream = torch.npu.current_stream(bucket.device)
 
         loop = asyncio.get_running_loop()
         self._task = loop.run_in_executor(None, self._run)
 
     def _run(self):
+        torch.npu.set_device(self.bucket.device)
         # broadcast tensor meta via zeromq PUB/SUB
         if self.rank == 0:
             self.socket.send_string(self.topic, flags=zmq.SNDMORE)
@@ -90,7 +92,7 @@ class BroadcastOperation:
             self.metadata = self.socket.recv_pyobj()
 
         # broadcast tensor via HCCL
-        self.pyhccl.broadcast(self.bucket, src=0)
+        self.pyhccl.broadcast(self.bucket, src=0, stream=self.stream)
 
     async def wait_for_complete(self) -> dict[str, TensorMeta]:
         """Wait for the broadcast operation to complete.

@@ -59,7 +59,7 @@ def _fast_validate(patches, numels):
             )
     status = torch.empty(len(patches), dtype=torch.int32, device=device)
     _check_reduce[(len(patches),)](tiles, status, slots, min(4096, triton.next_power_of_2(slots)))
-    if any(status.tolist()):
+    if any(status.cpu().tolist()):
         raise ValueError("Sparse checkpoint patches contain NaN values or out-of-range indices")
     return True
 

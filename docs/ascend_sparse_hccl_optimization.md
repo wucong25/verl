@@ -1,0 +1,63 @@
+# Ascend sparse HCCL weight synchronization
+
+This change optimizes the verl-owned transport and expert update path. It does not modify vLLM or vLLM-Ascend source files. AI assistance was used to implement and validate it.
+
+## Implementation
+
+- Pack sparse expert coordinates into storage-relative indices and group native int16 writes by backing storage, preserving BF16 bits and transposed expert views.
+- Validate bounds, NaNs and index uniqueness before writes. Unsupported layouts use the native checkpoint loader. The direct path supports unquantized ND BF16 experts; fused MC2, dynamic EPLB and NZ layouts are not supported.
+- Batch index-order checks, use shifts for power-of-two widths, and transfer validation status to CPU once per batch.
+- Clone asynchronous send buffers before recording their readiness event so exporter buffer reuse cannot corrupt an in-flight chunk.
+- Capture the NPU device and stream explicitly for full HCCL broadcast threads.
+- Apply the existing verl compatibility hook to modular RoutedExperts as well as legacy FusedMoE.
+
+## Configuration
+
+Source the runtime environments before starting Ray and training on both nodes:
+
+```bash
+source /usr/local/Ascend/ascend-toolkit/set_env.sh
+source /usr/local/Ascend/nnal/atb/set_env.sh
+```
+
+Use the existing vllm_sparse_hccl backend with these Hydra overrides:
+
+```text
++actor_rollout_ref.rollout.checkpoint_engine.engine_kwargs.vllm_sparse_hccl.snapshot_device=device
++actor_rollout_ref.rollout.checkpoint_engine.engine_kwargs.vllm_sparse_hccl.batch_gather=256
++actor_rollout_ref.rollout.checkpoint_engine.engine_kwargs.vllm_sparse_hccl.max_inflight_chunks=2
+```
+
+Device snapshots and queued clones consume additional HBM. Keep the queue bounded. Set VERL_SPARSE_VERIFY_NATIVE=1 in every worker environment for native-loader bitwise verification; leave it unset for timing runs.
+
+## Measured result
+
+Two nodes with 16 logical Ascend devices each; Qwen3-30B-A3B; MindSpeed TP4/PP2/EP2/ETP4; standalone rollout TP4 on the second node; GSM8K, batch 16, n=2, prompt 512, response 256, learning rate 1e-6. Base verl revision e1b0aabeecad52be3f9d289e7619ccd3752dfa93. Requested image derived from container 2b8f03b81e77, image digest df5c2b37de5fe6fdc028a23d5819b5d0cd4b3e3f9491d111552001d7ffc3b95e. vLLM revision ced6857afa0ea7b2e3f0846a62e1394e90f15607; installed vLLM-Ascend revision c05c5d17991e5d722fec852a922d81303f704fe9.
+
+| Training update | Full HCCL (s) | Sparse HCCL (s) |
+| --- | ---: | ---: |
+| 1 | 22.855685 | 11.766583 |
+| 2 | 20.566764 | 14.646067 |
+| 3 | 20.645329 | 10.983174 |
+| 4 | 20.851014 | 11.346000 |
+| Mean | 21.229698 | 12.185456 |
+
+The measured end-to-end update_weights speedup is **1.7422x**, not 5x. The 5x target would require a mean at most 4.245940 seconds. Both runs completed four updates and exited 0; sparse timing had oracle and sampler disabled. Initial full seeding is outside these training-update timings. The baseline emitted a DataLoader/torchair atexit warning after the final metrics.
+
+## Validation
+
+The actual two-step native-loader oracle run passed 384 batches across all 16 receiver processes, covering 544,976 expert patch applications, with no fallback or mismatch. Entire destination views, including unchanged positions, were compared bitwise. External Python/shared-library manifests matched before and after the changes on both nodes.
+
+NPU checks passed for grouped shared-storage writes with TP1/3/4, non-power-of-two shapes, storage offsets and guard regions; invalid-batch rejection before writes; 107 index-order cases; and asynchronous BF16/FP32 noncontiguous source-buffer reuse with send-error propagation. The following standalone checks reproduce the corresponding checks against the installed verl tree:
+
+```bash
+PYTHONPATH=. python tests/checkpoint_engine/ascend_sparse/check_grouped_layout.py
+PYTHONPATH=. python tests/checkpoint_engine/ascend_sparse/check_index_order.py
+PYTHONPATH=. python tests/checkpoint_engine/ascend_sparse/check_send_ownership.py
+```
+
+These require the pinned Ascend/vLLM environment and an available NPU. They were originally run as diagnostic scripts; the committed copies replace absolute candidate-file imports with package imports. They are intentionally not collected by CPU-only pytest.
+
+Raw evidence remains in /efs_rl/w00848261/sparse-hccl-diag: baseline2-summary.json, perf4-summary.json, perf4-metrics.txt, verify3-103-collected.json, verify3-oracle-raw103.txt and external-code-v4-{110,103}.json. The training wrappers there preserve the complete environment-specific launch configuration. No 5x performance claim is made by this commit.
+
+Submission checks: Ruff lint and formatting checks passed. All six production Python files match the tested server implementation at AST level after normalizing import order; the temporary placement diagnostic print was excluded. The packaged NPU checks were not rerun during submission while the existing diagnostic job was still active.
