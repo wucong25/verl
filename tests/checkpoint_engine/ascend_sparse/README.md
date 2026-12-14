@@ -15,6 +15,7 @@ python "$T/check_expert_batch_integration.py"
 python "$T/check_sparse_repack.py"
 python "$T/check_expert_metadata.py"
 python "$T/check_expert_routing.py"
+python "$T/check_scatter_address_width.py"
 python "$T/check_model_load_gc.py"
 torchrun --nnodes=1 --nproc_per_node=4 \
   --master_addr=127.0.0.1 --master_port=29587 "$T/check_sparse_gather.py"
@@ -34,6 +35,10 @@ torchrun --nnodes=1 --nproc_per_node=4 \
   pointers, including noncontiguous parameters and invalid expert IDs.
 - Receiver routing checks compare complete guarded storage against CPU writes
   for legacy and modular experts, TP1/3/4, expert remapping and unsupported paths.
+- Scatter address-width checks compare complete guarded storage with CPU writes,
+  including empty and mixed TP lanes, raw value bits, int64 fallback above
+  2**31 storage elements, and a large logical boundary with small storage.
+  The large-address case needs slightly more than 4 GiB of free NPU memory.
 - Send ownership checks cover queued source reuse, strided views, mixed payload
   dtypes, NaN/Inf/negative zero, empty patches, error propagation and transport order.
 

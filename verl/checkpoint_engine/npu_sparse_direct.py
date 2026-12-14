@@ -71,7 +71,7 @@ def _reduce_flags(Meta, Flags, Status, BLOCK: tl.constexpr):
 
 
 @triton.jit
-def _pack_scatter(Meta, Work, Offsets, OutIndices, OutValues, BLOCK: tl.constexpr):
+def _pack_scatter(Meta, Work, Offsets, OutIndices, OutValues, BLOCK: tl.constexpr, NARROW: tl.constexpr):
     tile = tl.program_id(0)
     row = tl.load(Work + tile * 2)
     part = tl.load(Work + tile * 2 + 1)
@@ -89,6 +89,14 @@ def _pack_scatter(Meta, Work, Offsets, OutIndices, OutValues, BLOCK: tl.constexp
     log_cols = tl.load(m + 14).to(tl.int32)
     storage_offset = tl.load(Offsets + row * 2)
     out = tl.load(Offsets + row * 2 + 1)
+    if NARROW:
+        s0 = s0.to(tl.int32)
+        s1 = s1.to(tl.int32)
+        dim = dim.to(tl.int32)
+        begin = begin.to(tl.int32)
+        end = end.to(tl.int32)
+        shift = shift.to(tl.int32)
+        storage_offset = storage_offset.to(tl.int32)
     x = part * BLOCK + tl.arange(0, BLOCK)
     idx = tl.load(ip + x, x < n, other=0)
     if log_cols >= 0:
@@ -130,10 +138,18 @@ def _grouped_scatter(entries, meta, schedule, work_size, device):
             storage_offset=0,
         ).view(torch.int16)
         ranges.append((start, total, flat))
-    packed_indices = torch.empty(total, device=device, dtype=torch.int64)
+    # Avoid wide address arithmetic and halve the packed index buffer when all
+    # valid storage addresses and shard coordinates fit signed int32. Logical
+    # shard boundaries can exceed storage size, so check them independently.
+    use_i32 = (
+        all(flat.numel() < 2**31 for _, _, flat in ranges)
+        and all(0 <= stride < 2**31 for _, destination, *_ in entries for stride in destination.stride())
+        and all(0 <= value < 2**31 for _, _, _, begin, end, shift in entries for value in (begin, end, shift))
+    )
+    packed_indices = torch.empty(total, device=device, dtype=torch.int32 if use_i32 else torch.int64)
     packed_values = torch.empty(total, device=device, dtype=torch.int16)
     offset_tensor = torch.tensor(offsets, dtype=torch.int64, device="cpu").to(device)
-    _pack_scatter[(work_size,)](meta, schedule, offset_tensor, packed_indices, packed_values, _BLOCK)
+    _pack_scatter[(work_size,)](meta, schedule, offset_tensor, packed_indices, packed_values, _BLOCK, use_i32)
     for start, end, flat in ranges:
         indices = packed_indices[start:end]
         positions = (indices >= 0).nonzero(as_tuple=False).reshape(-1)
