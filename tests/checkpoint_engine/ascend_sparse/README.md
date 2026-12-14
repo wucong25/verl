@@ -15,6 +15,7 @@ python "$T/check_expert_batch_integration.py"
 python "$T/check_sparse_repack.py"
 python "$T/check_expert_metadata.py"
 python "$T/check_expert_routing.py"
+python "$T/check_model_load_gc.py"
 torchrun --nnodes=1 --nproc_per_node=4 \
   --master_addr=127.0.0.1 --master_port=29587 "$T/check_sparse_gather.py"
 ```
@@ -35,6 +36,9 @@ torchrun --nnodes=1 --nproc_per_node=4 \
   for legacy and modular experts, TP1/3/4, expert remapping and unsupported paths.
 - Send ownership checks cover queued source reuse, strided views, mixed payload
   dtypes, NaN/Inf/negative zero, empty patches, error propagation and transport order.
+
+- Model-load checks exercise real NPU storage restoration, repeated loads,
+  gradient and frozen-parameter handling, and explicit GC/cache cleanup controls.
 
 These are correctness checks and component timings, not evidence of end-to-end
 training speed. For actual training verification, enable both

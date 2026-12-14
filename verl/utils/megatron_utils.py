@@ -750,13 +750,15 @@ def offload_megatron_model_to_cpu(models):
 
 
 @torch.no_grad()
-def load_megatron_model_to_gpu(models, load_grad=True, load_frozen_params=True):
+def load_megatron_model_to_gpu(models, load_grad=True, load_frozen_params=True, *, collect_garbage=True):
     """
     Load megatron model to GPU.
     Args:
         models: The model to load.
         load_grad: Whether to load gradients.
         load_frozen_params: Whether to load frozen parameters.
+        collect_garbage: Run a full Python collection after loading. Export callers
+            can defer this to the existing offload boundary.
     """
     for model_chunk in models:
         if isinstance(model_chunk, DDP):
@@ -793,7 +795,8 @@ def load_megatron_model_to_gpu(models, load_grad=True, load_frozen_params=True):
                 param.data = param.data.to(device_id, non_blocking=True)
                 if param.grad is not None:
                     param.grad = param.grad.to(device_id, non_blocking=True)
-    gc.collect()
+    if collect_garbage:
+        gc.collect()
     get_torch_device().empty_cache()
 
 

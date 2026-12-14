@@ -103,3 +103,16 @@ Evidence: `verify8-110-export.json`, `verify8-103-collected.json`, `verify8-ray-
 The subsequent clean perf8 run of commit e20bc472 completed four updates and exited 0, with both oracles and profiling disabled. Its update timings were 7.149874, 10.915922, 6.344343 and 5.806376 seconds: **7.554129 seconds mean, 2.8103x faster than full HCCL**. This still misses the 5x target. All four updates are included; initial full seeding is excluded. No fallback, traceback or EngineDeadError was observed.
 
 The trainer ran on 7.150.8.103 and standalone rollout on 7.150.13.110, matching perf6 placement. The actual trainer environment and both Ray nodes were checked for optimized source paths and disabled oracles. Evidence under the diagnostic directory: `perf8-summary.json`, `perf8-metrics.txt`, `perf8-{110,103}-collected.json`, `perf8-ray-{110,103}.tgz`, `perf8-ray-source.json`, `perf8-actor-env103.txt` and `sparse-perf8.exit`.
+
+
+## Sparse export garbage collection
+
+A diagnostic profile of the preceding implementation sampled 7.95 seconds in the explicit `gc.collect()` at the end of `load_megatron_model_to_gpu`, out of 18.85 seconds sampled under the sender synchronization stack. Sampling lag reached 3.09 seconds, so these values identify a hotspot rather than precise stage timings. The diagnostic run is not a clean performance result.
+
+Ascend sharded export now defers that explicit full Python heap scan to the existing model-offload boundary. Parameter restoration and device allocator cleanup remain in place, automatic Python GC stays enabled, and other callers retain the default explicit collection. This avoids scanning a large live Python object graph immediately before consuming the loaded weights.
+
+The two-step verify9 training run enabled both native oracles and exited 0. All 16 trainer ranks passed 90,861 export comparisons covering 532,820,369 sparse elements. All 16 receiver processes passed 416 batches covering 545,392 patch applications, with no fallback or mismatch. Each receiver completed 26 batches and 34,087 patch applications. No traceback or EngineDeadError was observed. The 61.10/69.65-second update timings include expensive oracles and are not performance results.
+
+Evidence under the diagnostic directory: `profile13-hotspots.txt`, `profile13-{sender,receiver}-profile.json`, `verify9-103-export.json`, `verify9-110-collected.json`, `verify9-ray-{110,103}.tgz`, `verify9-ray-source.json`, `verify9-actor-env103.txt` and `external-code-v14-{110,103}.json`. Both external-code manifests match their predecessors. The latest clean performance result above predates this GC change; no new speedup is claimed here.
+
+The packaged `check_model_load_gc.py` passed 30 real NPU load cases against the production package, covering BF16/FP16/FP32, first restoration and repeated loads, gradients, frozen parameters, default collection and explicit deferral. It also checks that device allocator cleanup is retained. Evidence: `v14-review-tests.log`.

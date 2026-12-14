@@ -1069,7 +1069,10 @@ class MegatronEngine(BaseEngine):
         comm-stubbed probe owns all shard geometry). Pure export, no side
         effects. Params owned by another pipeline stage yield an empty shard
         (zero-count lockstep rows; see the index builder)."""
-        load_megatron_model_to_gpu(self.module, load_grad=False)
+        # Ascend sparse export immediately consumes these parameters. Keep the
+        # allocator cleanup, but defer the expensive full Python heap scan to
+        # the existing model-offload boundary; automatic GC remains enabled.
+        load_megatron_model_to_gpu(self.module, load_grad=False, collect_garbage=get_device_name() != "npu")
         index = self._mcore_export_index()
 
         def _gen():
